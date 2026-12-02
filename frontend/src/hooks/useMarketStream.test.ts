@@ -1,7 +1,7 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useMarketStream } from "./useMarketStream";
-import type { Candle, Tick } from "@/lib/types";
+import type { Candle, Tick, Timeframe } from "@/lib/types";
 
 class MockWebSocket {
   static instances: MockWebSocket[] = [];
@@ -50,12 +50,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-function setup(initial = { symbol: "EURUSD" as string | null, timeframe: "M1" as const }) {
+function setup(initial: { symbol: string | null; timeframe: Timeframe } = { symbol: "EURUSD", timeframe: "M1" }) {
   const onTick = vi.fn();
   const onCandle = vi.fn();
   const onOpen = vi.fn();
   const onStreamError = vi.fn();
-  const hook = renderHook((p: { symbol: string | null; timeframe: any }) => useMarketStream({ ...p, onTick, onCandle, onOpen, onStreamError }), {
+  const hook = renderHook((p: { symbol: string | null; timeframe: Timeframe }) => useMarketStream({ ...p, onTick, onCandle, onOpen, onStreamError }), {
     initialProps: initial,
   });
   act(() => vi.advanceTimersByTime(1)); // verzögerter Start
