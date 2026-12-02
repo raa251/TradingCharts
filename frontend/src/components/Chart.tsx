@@ -1,0 +1,267 @@
+"use client";
+
+import {
+  CandlestickSeries,
+  ColorType,
+  CrosshairMode,
+  createChart,
+  type CandlestickData,
+  type IChartApi,
+  type ISeriesApi,
+  type UTCTimestamp,
+} from "lightweight-charts";
+import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { ApiError, api } from "@/lib/api";
+import { applyCandleUpdate, prependOlder } from "@/lib/candles";
+import type { Candle, OhlcBar, Timeframe } from "@/lib/types";
+
+export interface ChartHandle {
+  /** Live-Update für die laufende/neue Kerze */
+  applyCandle(candle: Candle): void;
+}
+
+export interface LoadState {
+  loading: boolean;
+  error: string | null;
+  /** Fehler ist vorübergehend (Backend/MT5 nicht erreichbar) -> automatisch erneut versuchen */
+  retryable: boolean;
+}
+
+interface Props {
+  symbol: string | null;
+  timeframe: Timeframe;
+  digits: number;
+  /** Erhöhen, um die Historie neu zu laden (z. B. nach Reconnect) */
+  reloadKey: number;
+  onHover: (bar: OhlcBar | null) => void;
+  onLastCandle: (candle: Candle | null) => void;
+  onLoadState: (state: LoadState) => void;
+  ref?: Ref<ChartHandle>;
+}
+
+const INITIAL_CANDLES = 1500;
+const PAGE_CANDLES = 1000;
+const MAX_CANDLES = 50_000;
+const VISIBLE_BARS = 120;
+const LOAD_MORE_THRESHOLD = 30;
+
+const toBar = (c: Candle): CandlestickData<UTCTimestamp> => ({
+  time: c.time as UTCTimestamp,
+  open: c.open,
+  high: c.high,
+  low: c.low,
+  close: c.close,
+});
+
+export function Chart({ symbol, timeframe, digits, reloadKey, onHover, onLastCandle, onLoadState, ref }: Props) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+
+  const candlesRef = useRef<Candle[]>([]);
+  const pendingRef = useRef<Candle[]>([]);
+  const loadedRef = useRef(false);
+  const requestRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  const noMoreRef = useRef(false);
+  const shownKeyRef = useRef<string | null>(null);
+
+  const callbacks = useRef({ onHover, onLastCandle, onLoadState });
+  callbacks.current = { onHover, onLastCandle, onLoadState };
+  const current = useRef({ symbol, timeframe });
+  current.current = { symbol, timeframe };
+
+  const applyLive = (candle: Candle) => {
+    const series = seriesRef.current;
+    if (!series) return;
+    const list = candlesRef.current;
+    const wasEmpty = list.length === 0;
+    const mode = applyCandleUpdate(list, candle);
+    if (mode === "ignore") return;
+    if (mode === "replace-all") series.setData(list.map(toBar));
+    else series.update(toBar(candle));
+    callbacks.current.onLastCandle(list[list.length - 1] ?? null);
+    if (wasEmpty) callbacks.current.onLoadState({ loading: false, error: null, retryable: false });
+  };
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      applyCandle(candle: Candle) {
+        if (!loadedRef.current) {
+          // Historie lädt noch: Live-Updates puffern und danach anwenden
+          pendingRef.current.push(candle);
+          if (pendingRef.current.length > 500) pendingRef.current.shift();
+          return;
+        }
+        applyLive(candle);
+      },
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
+  const loadOlder = async () => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    const first = candlesRef.current[0];
+    const { symbol: sym, timeframe: tf } = current.current;
+    if (!chart || !series || !first || !sym) return;
+    if (loadingMoreRef.current || noMoreRef.current || !loadedRef.current) return;
+    if (candlesRef.current.length >= MAX_CANDLES) {
+      noMoreRef.current = true;
+      return;
+    }
+    const requestId = requestRef.current;
+    loadingMoreRef.current = true;
+    try {
+      const res = await api.candles({ symbol: sym, timeframe: tf, count: PAGE_CANDLES, before: first.time });
+      if (requestId !== requestRef.current) return;
+      const added = prependOlder(candlesRef.current, res.candles);
+      if (added === 0 || res.candles.length < PAGE_CANDLES) noMoreRef.current = true;
+      if (added > 0) {
+        const range = chart.timeScale().getVisibleLogicalRange();
+        series.setData(candlesRef.current.map(toBar));
+        if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + added, to: range.to + added });
+      }
+    } catch {
+      /* nächster Scroll versucht es erneut */
+    } finally {
+      loadingMoreRef.current = false;
+    }
+  };
+
+  // Chart einmalig erzeugen
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const chart = createChart(container, {
+      autoSize: true,
+      layout: {
+        background: { type: ColorType.Solid, color: "#131722" },
+        textColor: "#d1d4dc",
+        fontSize: 12,
+        attributionLogo: true,
+      },
+      grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
+      crosshair: { mode: CrosshairMode.Normal },
+      rightPriceScale: { borderColor: "#2a2e39", scaleMargins: { top: 0.1, bottom: 0.08 } },
+      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 8 },
+    });
+    const series = chart.addSeries(CandlestickSeries, {
+      upColor: "#26a69a",
+      downColor: "#ef5350",
+      borderUpColor: "#26a69a",
+      borderDownColor: "#ef5350",
+      wickUpColor: "#26a69a",
+      wickDownColor: "#ef5350",
+    });
+    chartRef.current = chart;
+    seriesRef.current = series;
+
+    chart.subscribeCrosshairMove((param) => {
+      const data = param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined;
+      if (!data || param.time === undefined) {
+        callbacks.current.onHover(null);
+        return;
+      }
+      callbacks.current.onHover({
+        time: data.time as number,
+        open: data.open,
+        high: data.high,
+        low: data.low,
+        close: data.close,
+      });
+    });
+
+    chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
+      if (range && loadedRef.current && range.from < LOAD_MORE_THRESHOLD) void loadOlder();
+    });
+
+    return () => {
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      loadedRef.current = false;
+      shownKeyRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Preisformat folgt den Nachkommastellen des Symbols
+  useEffect(() => {
+    seriesRef.current?.applyOptions({
+      priceFormat: { type: "price", precision: digits, minMove: 1 / 10 ** digits },
+    });
+  }, [digits]);
+
+  // Historie laden bei Symbol-/Timeframe-Wechsel oder Reload
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = seriesRef.current;
+    if (!chart || !series || !symbol) return;
+
+    const key = `${symbol}|${timeframe}`;
+    const isNewView = shownKeyRef.current !== key;
+    const requestId = ++requestRef.current;
+    const controller = new AbortController();
+
+    loadedRef.current = false;
+    loadingMoreRef.current = false;
+    pendingRef.current = [];
+    if (isNewView) {
+      noMoreRef.current = false;
+      candlesRef.current = [];
+      series.setData([]);
+      chart.priceScale("right").applyOptions({ autoScale: true });
+      callbacks.current.onLastCandle(null);
+      callbacks.current.onHover(null);
+    }
+    callbacks.current.onLoadState({ loading: true, error: null, retryable: false });
+
+    (async () => {
+      try {
+        const res = await api.candles({ symbol, timeframe, count: INITIAL_CANDLES }, controller.signal);
+        if (requestId !== requestRef.current) return;
+        const list = res.candles;
+        candlesRef.current = list;
+        noMoreRef.current = list.length < INITIAL_CANDLES;
+        series.setData(list.map(toBar));
+        loadedRef.current = true;
+        shownKeyRef.current = key;
+
+        if (isNewView && list.length > 0) {
+          const n = list.length;
+          chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VISIBLE_BARS), to: n + 8 });
+        }
+
+        const pending = pendingRef.current;
+        pendingRef.current = [];
+        for (const candle of pending) applyLive(candle);
+
+        callbacks.current.onLastCandle(candlesRef.current[candlesRef.current.length - 1] ?? null);
+        callbacks.current.onLoadState({
+          loading: false,
+          error:
+            candlesRef.current.length === 0
+              ? "Keine Kursdaten für dieses Symbol/diesen Timeframe verfügbar"
+              : null,
+          retryable: false,
+        });
+      } catch (error) {
+        if (controller.signal.aborted || requestId !== requestRef.current) return;
+        const apiError = error instanceof ApiError ? error : null;
+        callbacks.current.onLoadState({
+          loading: false,
+          error: apiError?.message ?? "Kerzen konnten nicht geladen werden",
+          retryable: apiError?.retryable ?? false,
+        });
+      }
+    })();
+
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [symbol, timeframe, reloadKey]);
+
+  return <div ref={containerRef} className="absolute inset-0" data-testid="chart" />;
+}
