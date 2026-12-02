@@ -24,7 +24,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+python -m app
 
 # Frontend (zweites Terminal)
 cd frontend
@@ -32,7 +32,47 @@ npm install
 npm run dev
 ```
 
-Dann http://localhost:3000 öffnen. Alternativ: `start.ps1` im Projektroot.
+Dann http://localhost:3000 öffnen. Alternativ: `.\start.ps1` im Projektroot (richtet beim ersten Lauf alles ein und startet beide Teile).
+
+Ohne laufendes MT5 bleibt die Website benutzbar: Der Status zeigt „MT5 getrennt“, das Backend verbindet automatisch neu, sobald das Terminal verfügbar ist.
+
+## Konfiguration
+
+Siehe `backend/.env.example`. Wichtig:
+
+- `TC_MT5_SERVER_UTC_OFFSET_HOURS`: UTC-Offset der Broker-Serverzeit. Standardmäßig wird er aus frischen Ticks erkannt; bei geschlossenem Markt ggf. manuell setzen.
+- `TC_MT5_PATH`: Pfad zur `terminal64.exe` bei mehreren MT5-Installationen.
+
+## Architektur
+
+- `backend/app/providers/base.py` – `MarketDataProvider`-Interface (austauschbare Datenquellen). Neue Quellen (ProjectX, FTMO, …) implementieren dieses Interface und werden in `providers/__init__.py` registriert.
+- `backend/app/providers/mt5.py` – MT5-Provider (nur lesend). MT5-Aufrufe laufen in einem einzelnen Worker-Thread; die Serverzeit wird nach UTC umgerechnet. Live-Daten per kurzem Polling (MT5 hat keine Push-Callbacks).
+- `backend/app/services/market.py` – Fan-out (ein Provider-Abo pro Symbol/Timeframe), Konflation pro Client, Zusammenfassen gleichzeitiger Kerzenabfragen.
+- `backend/app/indicators/` – Indikator-Schnittstelle (`Indicator`, `IndicatorResult` mit Linien, Markern, Zonen, Levels) und Registry; SMA als Referenz. Hier kommen später MA, RSI, SMC, FVG, Order Blocks usw. hinein.
+- `frontend/` – Next.js 16, Tailwind 4, Lightweight Charts 5. Das Frontend kennt nur die REST-/WebSocket-API, nicht MT5.
+
+### API
+
+| Endpoint | Zweck |
+|---|---|
+| `GET /api/health` | Backend-Liveness |
+| `GET /api/market/status` | Verbindungsstatus der Datenquelle |
+| `GET /api/market/symbols` | Symbole (`search`, `visible_only`, `limit`) |
+| `GET /api/market/candles` | Historie (`symbol`, `timeframe`, `count`, `before`) |
+| `GET /api/market/tick` | Letzter Tick |
+| `GET /api/indicators`, `POST /api/indicators/{id}/compute` | Indikator-Struktur |
+| `WS /ws/market` | Live: Ticks und laufende Kerze (`subscribe`/`unsubscribe`/`ping`) |
+
+Zeitstempel sind überall UTC (Kerzen: Unix-Sekunden, Ticks: Millisekunden).
+
+## Tests
+
+```powershell
+cd backend;  pip install -r requirements-dev.txt; pytest
+cd frontend; npm test; npm run typecheck
+```
+
+Die Backend-Tests nutzen einen Fake des MT5-Moduls und laufen daher auch ohne MetaTrader.
 
 ## Sicherheit
 
