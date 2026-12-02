@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+from typing import Any, Optional
+
+from fastapi import APIRouter, HTTPException, Query, Request
+from pydantic import BaseModel, Field
+
+from app import __version__
+from app.indicators.base import IndicatorMeta, IndicatorResult
+from app.models import CandlesResponse, ConnectionStatus, SymbolInfo, Tick, Timeframe
+from app.services.market import MarketService
+
+router = APIRouter(prefix="/api")
+
+
+def _service(request: Request) -> MarketService:
+    return request.app.state.market
+
+
+@router.get("/health")
+async def health() -> dict[str, str]:
+    """Liveness des Backends (unabhängig von MT5)."""
+    return {"status": "ok", "version": __version__}
+
+
+@router.get("/market/status", response_model=ConnectionStatus)
+async def market_status(request: Request) -> ConnectionStatus:
+    return _service(request).status()
+
+
+@router.get("/market/timeframes", response_model=list[Timeframe])
+async def market_timeframes() -> list[Timeframe]:
+    return list(Timeframe)
+
+
+@router.get("/market/symbols", response_model=list[SymbolInfo])
+async def market_symbols(
+    request: Request,
+    search: str = Query("", max_length=64),
+    visible_only: bool = False,
+    limit: int = Query(0, ge=0, le=20000),
+) -> list[SymbolInfo]:
+    return await _service(request).list_symbols(search=search, visible_only=visible_only, limit=limit)
+
+
+@router.get("/market/candles", response_model=CandlesResponse)
+async def market_candles(
+    request: Request,
+    symbol: str = Query(..., min_length=1, max_length=64),
+    timeframe: Timeframe = Timeframe.M1,
+    count: Optional[int] = Query(None, ge=1),
+    before: Optional[int] = Query(None, ge=0, description="Nur Kerzen vor diesem Zeitpunkt (Unix-Sekunden UTC)"),
+) -> CandlesResponse:
+    settings = request.app.state.settings
+    n = min(count or settings.candles_default_count, settings.candles_max_count)
+    service = _service(request)
+    candles = await service.get_candles(symbol, timeframe, n, before)
+    return CandlesResponse(
+        symbol=symbol,
+        timeframe=timeframe,
+        candles=candles,
+        server_utc_offset_seconds=service.status().server_utc_offset_seconds,
+    )
+
+
+@router.get("/market/tick", response_model=Tick)
+async def market_tick(request: Request, symbol: str = Query(..., min_length=1, max_length=64)) -> Tick:
+    tick = await _service(request).get_tick(symbol)
+    if tick is None:
+        raise HTTPException(status_code=404, detail={"error": "no_tick", "message": f"Kein Tick für {symbol} verfügbar"})
+    return tick
+
+
+# -- Indikatoren (Struktur für spätere Erweiterungen) ---------------------------
+
+
+class ComputeRequest(BaseModel):
+    symbol: str = Field(min_length=1, max_length=64)
+    timeframe: Timeframe = Timeframe.M1
+    count: int = Field(default=1000, ge=1, le=5000)
+    params: dict[str, Any] = {}
+
+
+@router.get("/indicators", response_model=list[IndicatorMeta])
+async def indicators_list(request: Request) -> list[IndicatorMeta]:
+    return request.app.state.indicators.list()
+
+
+@router.post("/indicators/{indicator_id}/compute", response_model=IndicatorResult)
+async def indicators_compute(indicator_id: str, body: ComputeRequest, request: Request) -> IndicatorResult:
+    try:
+        indicator = request.app.state.indicators.get(indicator_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"error": "indicator_not_found", "message": str(exc)})
+    candles = await _service(request).get_candles(body.symbol, body.timeframe, body.count)
+    try:
+        return indicator.compute(candles, body.params)
+    except (ValueError, TypeError) as exc:
+        raise HTTPException(status_code=422, detail={"error": "invalid_params", "message": str(exc)})
