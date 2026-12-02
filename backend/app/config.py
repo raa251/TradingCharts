@@ -1,0 +1,37 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Optional
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    """Konfiguration aus Umgebungsvariablen / .env (Präfix TC_). Keine Secrets im Code."""
+
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="TC_", extra="ignore")
+
+    # Server: standardmäßig nur lokal erreichbar
+    host: str = "127.0.0.1"
+    port: int = 8000
+    log_level: str = "INFO"
+    cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+    # Datenquelle
+    provider: str = "mt5"
+
+    # MetaTrader 5
+    mt5_path: Optional[str] = None
+    mt5_server_utc_offset_hours: Optional[float] = None
+    mt5_poll_interval_ms: int = 200
+    mt5_health_interval_s: float = 2.0
+    mt5_max_backoff_s: float = 15.0
+
+    # Kerzen-Limits
+    candles_default_count: int = 1500
+    candles_max_count: int = 5000
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

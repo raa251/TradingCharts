@@ -1,0 +1,6 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pydantic>=2.7
+pydantic-settings>=2.3
+# Offizielles MT5-Paket, nur unter Windows verfügbar
+MetaTrader5>=5.0.45; sys_platform == "win32"
