@@ -14,6 +14,7 @@ Server -> Client (JSON):
   {"type": "pong"}
 
 Pro `client_id` ist nur eine Verbindung aktiv; eine neue ersetzt die alte (Close-Code 4000).
+Close-Codes: 4401 = nicht angemeldet, 4403 = Origin nicht erlaubt.
 """
 
 from __future__ import annotations
@@ -23,8 +24,10 @@ import logging
 from typing import Literal, Optional
 
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError
 
+from app.auth import SESSION_COOKIE, authenticate_token, origin_allowed
 from app.models import Timeframe
 from app.services.market import MarketService, StreamClient
 
@@ -55,11 +58,21 @@ async def _sender(ws: WebSocket, client: StreamClient) -> None:
 
 @router.websocket("/ws/market")
 async def market_ws(ws: WebSocket, client_id: Optional[str] = Query(None, max_length=64)) -> None:
-    allowed = ws.app.state.settings.cors_origins
+    settings = ws.app.state.settings
     origin = ws.headers.get("origin")
-    if origin is not None and origin not in allowed:
+    if not origin_allowed(origin, ws.headers.get("host"), settings):
         logger.warning("WebSocket von nicht erlaubter Origin abgelehnt: %s", origin)
         await ws.close(code=4403)
+        return
+
+    def _authenticate():
+        with ws.app.state.db.session() as db:
+            return authenticate_token(db, settings, ws.cookies.get(SESSION_COOKIE))
+
+    user = await run_in_threadpool(_authenticate)
+    if user is None:
+        await ws.accept()
+        await ws.close(code=4401)  # nicht angemeldet; der Client leitet zum Login
         return
 
     service: MarketService = ws.app.state.market

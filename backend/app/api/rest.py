@@ -2,15 +2,17 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 
 from app import __version__
+from app.auth import require_user
 from app.indicators.base import IndicatorMeta, IndicatorResult
 from app.models import CandlesResponse, ConnectionStatus, SymbolInfo, Tick, Timeframe
 from app.services.market import MarketService
 
-router = APIRouter(prefix="/api")
+router = APIRouter(prefix="/api")  # öffentlich: nur Health
+protected = APIRouter(prefix="/api", dependencies=[Depends(require_user)])
 
 
 def _service(request: Request) -> MarketService:
@@ -23,17 +25,17 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "version": __version__}
 
 
-@router.get("/market/status", response_model=ConnectionStatus)
+@protected.get("/market/status", response_model=ConnectionStatus)
 async def market_status(request: Request) -> ConnectionStatus:
     return _service(request).status()
 
 
-@router.get("/market/timeframes", response_model=list[Timeframe])
+@protected.get("/market/timeframes", response_model=list[Timeframe])
 async def market_timeframes() -> list[Timeframe]:
     return list(Timeframe)
 
 
-@router.get("/market/symbols", response_model=list[SymbolInfo])
+@protected.get("/market/symbols", response_model=list[SymbolInfo])
 async def market_symbols(
     request: Request,
     search: str = Query("", max_length=64),
@@ -43,7 +45,7 @@ async def market_symbols(
     return await _service(request).list_symbols(search=search, visible_only=visible_only, limit=limit)
 
 
-@router.get("/market/candles", response_model=CandlesResponse)
+@protected.get("/market/candles", response_model=CandlesResponse)
 async def market_candles(
     request: Request,
     symbol: str = Query(..., min_length=1, max_length=64),
@@ -63,7 +65,7 @@ async def market_candles(
     )
 
 
-@router.get("/market/tick", response_model=Tick)
+@protected.get("/market/tick", response_model=Tick)
 async def market_tick(request: Request, symbol: str = Query(..., min_length=1, max_length=64)) -> Tick:
     tick = await _service(request).get_tick(symbol)
     if tick is None:
@@ -81,12 +83,12 @@ class ComputeRequest(BaseModel):
     params: dict[str, Any] = {}
 
 
-@router.get("/indicators", response_model=list[IndicatorMeta])
+@protected.get("/indicators", response_model=list[IndicatorMeta])
 async def indicators_list(request: Request) -> list[IndicatorMeta]:
     return request.app.state.indicators.list()
 
 
-@router.post("/indicators/{indicator_id}/compute", response_model=IndicatorResult)
+@protected.post("/indicators/{indicator_id}/compute", response_model=IndicatorResult)
 async def indicators_compute(indicator_id: str, body: ComputeRequest, request: Request) -> IndicatorResult:
     try:
         indicator = request.app.state.indicators.get(indicator_id)

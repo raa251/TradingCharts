@@ -4,7 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from app.config import Settings
+from tests.helpers import make_settings
 from app.main import create_app
 from app.models import ConnectionState, Timeframe
 from tests.fake_provider import BASE_TIME, FakeProvider, candle_event, tick_event
@@ -17,7 +17,7 @@ def provider() -> FakeProvider:
 
 @pytest.fixture
 def client(provider):
-    app = create_app(provider=provider, settings=Settings(_env_file=None))
+    app = create_app(provider=provider, settings=make_settings())
     with TestClient(app) as c:
         yield c
 

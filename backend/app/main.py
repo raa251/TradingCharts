@@ -9,7 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app import auth
 from app.api import rest, ws
+from app.db import Database
 from app.config import Settings, get_settings
 from app.errors import ProviderError
 from app.indicators.registry import IndicatorRegistry, default_registry
@@ -23,6 +25,7 @@ def create_app(
     provider: Optional[MarketDataProvider] = None,
     settings: Optional[Settings] = None,
     indicators: Optional[IndicatorRegistry] = None,
+    database: Optional[Database] = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(
@@ -41,22 +44,42 @@ def create_app(
         finally:
             logger.info("Beende Backend …")
             await market.stop()
+            if owns_db:
+                app.state.db.dispose()
 
     app = FastAPI(title="TradingCharts API", version=__version__, lifespan=lifespan)
     app.state.settings = settings
     app.state.indicators = indicators or default_registry()
+    owns_db = database is None
+    app.state.db = database or Database(settings.database_url)
+    app.state.db.create_all()
+    app.state.login_throttle = auth.LoginThrottle(settings.login_max_failures, settings.login_window_s)
 
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
-        allow_methods=["GET", "POST"],
+        allow_credentials=True,
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["Content-Type"],
     )
+
+    @app.middleware("http")
+    async def origin_guard(request: Request, call_next):
+        """Zustandsändernde Requests nur von eigenem/erlaubtem Origin (CSRF-Zusatzschutz)."""
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            origin = request.headers.get("origin")
+            if not auth.origin_allowed(origin, request.headers.get("host"), settings):
+                return JSONResponse(
+                    status_code=403, content={"error": "forbidden_origin", "message": "Origin nicht erlaubt"}
+                )
+        return await call_next(request)
 
     @app.exception_handler(ProviderError)
     async def provider_error_handler(_: Request, exc: ProviderError) -> JSONResponse:
         return JSONResponse(status_code=exc.http_status, content={"error": exc.code, "message": str(exc)})
 
+    app.include_router(auth.router)
     app.include_router(rest.router)
+    app.include_router(rest.protected)
     app.include_router(ws.router)
     return app

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
+from tests.helpers import make_settings
 from app.main import create_app
 from app.models import ConnectionState
 from tests.fake_provider import BASE_TIME, FakeProvider
@@ -16,7 +16,7 @@ def provider() -> FakeProvider:
 
 @pytest.fixture
 def client(provider):
-    app = create_app(provider=provider, settings=Settings(_env_file=None))
+    app = create_app(provider=provider, settings=make_settings())
     with TestClient(app) as c:
         yield c
 
