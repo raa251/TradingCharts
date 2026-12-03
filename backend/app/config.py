@@ -29,6 +29,13 @@ class Settings(BaseSettings):
     # Eigene Indikatoren (Python-Plugins), relativ zum Backend-Verzeichnis
     indicators_dir: str = "user_indicators"
 
+    # Alarme und Web-Push
+    alerts_enabled: bool = True
+    # Der VAPID-Schlüssel wird beim ersten Start erzeugt (nicht ins Repository einchecken!).
+    vapid_key_file: str = "data/vapid_private.pem"
+    # Muss für Apple-Geräte eine gültige mailto:- oder https:-Adresse sein.
+    vapid_subject: str = "mailto:tradingcharts@example.com"
+
     # Datenquelle
     provider: str = "mt5"
 

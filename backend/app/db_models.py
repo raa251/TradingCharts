@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from sqlalchemy import JSON, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -51,3 +51,58 @@ class UserSetting(Base):
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[Any] = mapped_column(JSON)
     updated_at: Mapped[int] = mapped_column(Integer)
+
+
+class Alert(Base):
+    """Alarm eines Benutzers. `config` hängt vom Typ ab:
+    - price:     {"direction": "above"|"below", "price": float}   (Auslösung beim Kreuzen des Bid)
+    - indicator: {"indicator_id": str, "params": {...}, "signals": ["buy","sell","info"]}
+                 (Auslösung bei einem neuen Signal auf einer abgeschlossenen Kerze der gewählten Timeframes)
+    """
+
+    __tablename__ = "alerts"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    type: Mapped[str] = mapped_column(String(16))
+    symbol: Mapped[str] = mapped_column(String(64), index=True)
+    timeframes: Mapped[Any] = mapped_column(JSON, default=list)
+    config: Mapped[Any] = mapped_column(JSON)
+    active: Mapped[bool] = mapped_column(Boolean, default=True)
+    repeat: Mapped[str] = mapped_column(String(8), default="once")  # once | every
+    cooldown_s: Mapped[int] = mapped_column(Integer, default=60)
+    created_at: Mapped[int] = mapped_column(Integer)
+    last_triggered_at: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+    trigger_count: Mapped[int] = mapped_column(Integer, default=0)
+    # Laufzeitzustand, damit nach einem Neustart nichts doppelt auslöst (je Timeframe: letzte verarbeitete Kerze)
+    state: Mapped[Any] = mapped_column(JSON, default=dict)
+
+
+class AlertEvent(Base):
+    """Verlauf ausgelöster Alarme."""
+
+    __tablename__ = "alert_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    alert_id: Mapped[Optional[int]] = mapped_column(ForeignKey("alerts.id", ondelete="SET NULL"), index=True, default=None)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    alert_name: Mapped[str] = mapped_column(String(80))
+    triggered_at: Mapped[int] = mapped_column(Integer, index=True)
+    symbol: Mapped[str] = mapped_column(String(64))
+    timeframe: Mapped[Optional[str]] = mapped_column(String(4), default=None)
+    message: Mapped[str] = mapped_column(Text)
+    pushed: Mapped[int] = mapped_column(Integer, default=0)  # an wie viele Geräte gesendet
+
+
+class PushSubscription(Base):
+    __tablename__ = "push_subscriptions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    endpoint: Mapped[str] = mapped_column(String(1024), unique=True)
+    p256dh: Mapped[str] = mapped_column(String(256))
+    auth: Mapped[str] = mapped_column(String(128))
+    user_agent: Mapped[Optional[str]] = mapped_column(String(256), default=None)
+    created_at: Mapped[int] = mapped_column(Integer)
+    last_ok_at: Mapped[Optional[int]] = mapped_column(Integer, default=None)
