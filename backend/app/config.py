@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     login_max_failures: int = 5
     login_window_s: int = 300
 
+    # Eigene Indikatoren (Python-Plugins), relativ zum Backend-Verzeichnis
+    indicators_dir: str = "user_indicators"
+
     # Datenquelle
     provider: str = "mt5"
 

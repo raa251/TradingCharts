@@ -142,3 +142,9 @@ class CandlesResponse(BaseModel):
     timeframe: Timeframe
     candles: list[Candle]
     server_utc_offset_seconds: Optional[int] = None
+
+
+class MultiCandlesResponse(BaseModel):
+    symbol: str
+    candles: dict[Timeframe, list[Candle]]
+    server_utc_offset_seconds: Optional[int] = None

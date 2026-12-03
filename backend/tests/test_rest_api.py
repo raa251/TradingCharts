@@ -101,7 +101,8 @@ def test_tick(client, provider):
 
 def test_indicators_list_and_compute(client):
     metas = client.get("/api/indicators").json()
-    assert [m["id"] for m in metas] == ["sma"]
+    assert {"sma", "ema", "rsi", "htf_ema", "ma_cross", "fvg"} <= {m["id"] for m in metas}
+    assert all(m["source"] == "builtin" for m in metas)
     r = client.post(
         "/api/indicators/sma/compute",
         json={"symbol": "EURUSD", "timeframe": "M1", "count": 50, "params": {"period": 5}},

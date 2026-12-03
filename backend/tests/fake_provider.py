@@ -53,9 +53,11 @@ class FakeProvider(MarketDataProvider):
             SymbolInfo(name="BTCUSD", description="Bitcoin", visible=False),
         ]
         self.candles = make_candles(50)
+        self.tf_candles: dict[Timeframe, list[Candle]] = {}  # optional je Timeframe; sonst self.candles
         self.subs: list[Subscription] = []
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.candle_calls = 0
+        self.requests: list[tuple] = []
         self.delay = 0.0
         self.closed = False
         self.tick: Optional[Tick] = None
@@ -89,10 +91,12 @@ class FakeProvider(MarketDataProvider):
     async def get_candles(self, symbol, timeframe, count, before=None) -> list[Candle]:
         self._require()
         self.candle_calls += 1
+        self.requests.append((symbol, timeframe, count, before))
         if self.delay:
             await asyncio.sleep(self.delay)
         self._known(symbol)
-        items = [c for c in self.candles if before is None or c.time < before]
+        source = self.tf_candles.get(timeframe, self.candles)
+        items = [c for c in source if before is None or c.time < before]
         return items[-count:]
 
     async def get_tick(self, symbol: str) -> Optional[Tick]:

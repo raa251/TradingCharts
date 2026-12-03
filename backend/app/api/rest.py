@@ -8,7 +8,9 @@ from pydantic import BaseModel, Field
 from app import __version__
 from app.auth import require_user
 from app.indicators.base import IndicatorMeta, IndicatorResult
-from app.models import CandlesResponse, ConnectionStatus, SymbolInfo, Tick, Timeframe
+import asyncio
+
+from app.models import CandlesResponse, ConnectionStatus, MultiCandlesResponse, SymbolInfo, Tick, Timeframe
 from app.services.market import MarketService
 
 router = APIRouter(prefix="/api")  # öffentlich: nur Health
@@ -65,6 +67,34 @@ async def market_candles(
     )
 
 
+@protected.get("/market/candles/multi", response_model=MultiCandlesResponse)
+async def market_candles_multi(
+    request: Request,
+    symbol: str = Query(..., min_length=1, max_length=64),
+    timeframes: str = Query(..., description="Kommagetrennt, z. B. M5,H1,H4"),
+    count: Optional[int] = Query(None, ge=1),
+) -> MultiCandlesResponse:
+    """Kerzen mehrerer Timeframes eines Symbols in einer Abfrage (parallel geladen)."""
+    try:
+        tfs = list(dict.fromkeys(Timeframe(t.strip().upper()) for t in timeframes.split(",") if t.strip()))
+    except ValueError:
+        raise HTTPException(
+            status_code=422,
+            detail={"error": "invalid_timeframe", "message": f"Ungültiger Timeframe. Erlaubt: {', '.join(t.value for t in Timeframe)}"},
+        ) from None
+    if not tfs:
+        raise HTTPException(status_code=422, detail={"error": "invalid_timeframe", "message": "Kein Timeframe angegeben"})
+    settings = request.app.state.settings
+    n = min(count or settings.candles_default_count, settings.candles_max_count)
+    service = _service(request)
+    results = await asyncio.gather(*(service.get_candles(symbol, tf, n) for tf in tfs))
+    return MultiCandlesResponse(
+        symbol=symbol,
+        candles=dict(zip(tfs, results)),
+        server_utc_offset_seconds=service.status().server_utc_offset_seconds,
+    )
+
+
 @protected.get("/market/tick", response_model=Tick)
 async def market_tick(request: Request, symbol: str = Query(..., min_length=1, max_length=64)) -> Tick:
     tick = await _service(request).get_tick(symbol)
@@ -88,14 +118,25 @@ async def indicators_list(request: Request) -> list[IndicatorMeta]:
     return request.app.state.indicators.list()
 
 
+@protected.get("/indicators/issues")
+async def indicators_issues(request: Request) -> list[dict[str, str]]:
+    """Plugin-Dateien, die nicht geladen werden konnten (Datei + Fehlermeldung)."""
+    return [{"file": i.file, "message": i.message} for i in request.app.state.indicators.issues]
+
+
+@protected.post("/indicators/reload")
+async def indicators_reload(request: Request) -> dict[str, Any]:
+    """Liest das Plugin-Verzeichnis neu ein (ohne Neustart)."""
+    registry = request.app.state.indicators
+    await asyncio.to_thread(registry.reload_plugins)
+    return {
+        "indicators": [m.id for m in registry.list() if m.source == "plugin"],
+        "issues": [{"file": i.file, "message": i.message} for i in registry.issues],
+    }
+
+
 @protected.post("/indicators/{indicator_id}/compute", response_model=IndicatorResult)
 async def indicators_compute(indicator_id: str, body: ComputeRequest, request: Request) -> IndicatorResult:
-    try:
-        indicator = request.app.state.indicators.get(indicator_id)
-    except KeyError as exc:
-        raise HTTPException(status_code=404, detail={"error": "indicator_not_found", "message": str(exc)})
-    candles = await _service(request).get_candles(body.symbol, body.timeframe, body.count)
-    try:
-        return indicator.compute(candles, body.params)
-    except (ValueError, TypeError) as exc:
-        raise HTTPException(status_code=422, detail={"error": "invalid_params", "message": str(exc)})
+    return await request.app.state.indicator_service.compute(
+        indicator_id, body.symbol, body.timeframe, body.count, body.params
+    )
