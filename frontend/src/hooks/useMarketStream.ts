@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { UNAUTHORIZED_EVENT } from "@/lib/api";
 import { wsUrl } from "@/lib/config";
 import type { Candle, ConnectionStatus, ServerMessage, Tick, Timeframe } from "@/lib/types";
 
@@ -121,6 +122,11 @@ export function useMarketStream(options: Options) {
         if (wsRef.current === ws) wsRef.current = null;
         if (disposed) return;
         setWsState("closed");
+        // 4401 = nicht angemeldet: die App zeigt die Anmeldung, danach wird neu verbunden (Remount)
+        if (event.code === 4401) {
+          window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+          return;
+        }
         // 4000 = durch neuere Verbindung desselben Tabs ersetzt, 4403 = Origin nicht erlaubt
         if (event.code === 4000 || event.code === 4403) return;
         const delay = Math.min(MAX_BACKOFF_MS, 500 * 2 ** attempt++);

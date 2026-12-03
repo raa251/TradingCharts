@@ -60,3 +60,150 @@ export type ServerMessage =
   | { type: "candle"; symbol: string; timeframe: Timeframe; data: Candle }
   | { type: "error"; symbol?: string | null; code: string; message: string }
   | { type: "pong" };
+
+// ---- Benutzer ---------------------------------------------------------------
+
+export interface Me {
+  username: string;
+  auth_enabled: boolean;
+}
+
+// ---- Indikatoren --------------------------------------------------------------
+
+export type IndicatorParamType = "int" | "float" | "bool" | "string" | "timeframe";
+
+export interface IndicatorParam {
+  name: string;
+  type: IndicatorParamType;
+  default: unknown;
+  min: number | null;
+  max: number | null;
+  label: string | null;
+}
+
+export interface IndicatorMeta {
+  id: string;
+  name: string;
+  description: string;
+  /** true = im Preis-Chart, false = eigenes Panel */
+  overlay: boolean;
+  params: IndicatorParam[];
+  source: "builtin" | "plugin";
+}
+
+export interface SeriesPoint {
+  time: number;
+  value: number;
+}
+
+export interface LineSeriesData {
+  id: string;
+  name: string;
+  points: SeriesPoint[];
+  color: string | null;
+  style: "line" | "step" | "histogram";
+}
+
+export type SignalKind = "buy" | "sell" | "info";
+
+export interface MarkerData {
+  time: number;
+  kind: SignalKind;
+  text: string;
+  price: number | null;
+}
+
+export interface ZoneData {
+  kind: string;
+  time_from: number;
+  time_to: number | null;
+  price_top: number;
+  price_bottom: number;
+  label: string;
+  color: string | null;
+}
+
+export interface LevelData {
+  kind: string;
+  price: number;
+  time_from: number;
+  time_to: number | null;
+  label: string;
+  color: string | null;
+}
+
+export interface IndicatorResult {
+  indicator_id: string;
+  params: Record<string, unknown>;
+  series: LineSeriesData[];
+  markers: MarkerData[];
+  zones: ZoneData[];
+  levels: LevelData[];
+}
+
+/** Vom Benutzer im Chart aktivierter Indikator (wird geräteübergreifend gespeichert). */
+export interface ActiveIndicator {
+  uid: string;
+  id: string;
+  params: Record<string, unknown>;
+  visible: boolean;
+}
+
+// ---- Alarme ------------------------------------------------------------------
+
+export type AlertType = "price" | "indicator";
+export type AlertRepeat = "once" | "every";
+
+export interface PriceAlertConfig {
+  direction: "above" | "below";
+  price: number;
+}
+
+export interface IndicatorAlertConfig {
+  indicator_id: string;
+  params: Record<string, unknown>;
+  signals: SignalKind[];
+}
+
+export interface AlertItem {
+  id: number;
+  name: string;
+  type: AlertType;
+  symbol: string;
+  timeframes: Timeframe[];
+  config: PriceAlertConfig | IndicatorAlertConfig;
+  active: boolean;
+  repeat: AlertRepeat;
+  cooldown_s: number;
+  created_at: number;
+  last_triggered_at: number | null;
+  trigger_count: number;
+}
+
+export interface AlertInput {
+  name?: string;
+  type: AlertType;
+  symbol: string;
+  timeframes: Timeframe[];
+  config: PriceAlertConfig | IndicatorAlertConfig;
+  repeat: AlertRepeat;
+  cooldown_s: number;
+  active?: boolean;
+}
+
+export interface AlertEventItem {
+  id: number;
+  alert_id: number | null;
+  alert_name: string;
+  triggered_at: number;
+  symbol: string;
+  timeframe: string | null;
+  message: string;
+  pushed: number;
+}
+
+export interface PushConfig {
+  enabled: boolean;
+  public_key: string | null;
+  devices: number;
+}

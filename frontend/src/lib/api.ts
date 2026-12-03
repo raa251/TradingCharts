@@ -1,5 +1,21 @@
 import { apiBaseUrl } from "./config";
-import type { CandlesResponse, ConnectionStatus, SymbolInfo, Tick, Timeframe } from "./types";
+import type {
+  AlertEventItem,
+  AlertInput,
+  AlertItem,
+  CandlesResponse,
+  Candle,
+  ConnectionStatus,
+  IndicatorMeta,
+  IndicatorResult,
+  Me,
+  PushConfig,
+  SymbolInfo,
+  Tick,
+  Timeframe,
+} from "./types";
+
+export const UNAUTHORIZED_EVENT = "tc-unauthorized";
 
 export class ApiError extends Error {
   constructor(
@@ -17,10 +33,23 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
+interface RequestOptions {
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+  body?: unknown;
+  signal?: AbortSignal;
+}
+
+async function request<T>(path: string, { method = "GET", body, signal }: RequestOptions = {}): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${apiBaseUrl()}${path}`, { signal, cache: "no-store" });
+    response = await fetch(`${apiBaseUrl()}${path}`, {
+      method,
+      signal,
+      cache: "no-store",
+      credentials: "include", // Session-Cookie (auch bei Entwicklung mit getrenntem Port)
+      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new ApiError(0, "network", "Backend nicht erreichbar");
@@ -29,15 +58,21 @@ async function request<T>(path: string, signal?: AbortSignal): Promise<T> {
     let code = "http_error";
     let message = `Anfrage fehlgeschlagen (${response.status})`;
     try {
-      const body = await response.json();
-      if (typeof body?.error === "string") code = body.error;
-      if (typeof body?.message === "string") message = body.message;
-      else if (typeof body?.detail?.message === "string") message = body.detail.message;
+      const data = await response.json();
+      const detail = data?.detail && typeof data.detail === "object" && !Array.isArray(data.detail) ? data.detail : data;
+      if (typeof detail?.error === "string") code = detail.error;
+      if (typeof detail?.message === "string") message = detail.message;
+      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === "string") message = data.detail[0].msg;
     } catch {
       /* Body ist kein JSON */
     }
+    // Sitzung abgelaufen: die App zeigt dann die Anmeldung (Login selbst ist ausgenommen)
+    if (response.status === 401 && path !== "/api/auth/login" && typeof window !== "undefined") {
+      window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
+    }
     throw new ApiError(response.status, code, message);
   }
+  if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
@@ -51,27 +86,69 @@ function query(params: Record<string, string | number | boolean | undefined>): s
 }
 
 export const api = {
-  status: (signal?: AbortSignal) => request<ConnectionStatus>("/api/market/status", signal),
+  // -- Anmeldung
+  me: (signal?: AbortSignal) => request<Me>("/api/auth/me", { signal }),
+  login: (username: string, password: string) =>
+    request<Me>("/api/auth/login", { method: "POST", body: { username, password } }),
+  logout: () => request<void>("/api/auth/logout", { method: "POST" }),
+
+  // -- Marktdaten
+  status: (signal?: AbortSignal) => request<ConnectionStatus>("/api/market/status", { signal }),
 
   symbols: (opts: { search?: string; visibleOnly?: boolean; limit?: number } = {}, signal?: AbortSignal) =>
     request<SymbolInfo[]>(
       `/api/market/symbols${query({ search: opts.search, visible_only: opts.visibleOnly, limit: opts.limit })}`,
-      signal,
+      { signal },
     ),
 
-  candles: (
-    opts: { symbol: string; timeframe: Timeframe; count?: number; before?: number },
+  candles: (opts: { symbol: string; timeframe: Timeframe; count?: number; before?: number }, signal?: AbortSignal) =>
+    request<CandlesResponse>(
+      `/api/market/candles${query({ symbol: opts.symbol, timeframe: opts.timeframe, count: opts.count, before: opts.before })}`,
+      { signal },
+    ),
+
+  candlesMulti: (opts: { symbol: string; timeframes: Timeframe[]; count?: number }, signal?: AbortSignal) =>
+    request<{ symbol: string; candles: Record<Timeframe, Candle[]> }>(
+      `/api/market/candles/multi${query({ symbol: opts.symbol, timeframes: opts.timeframes.join(","), count: opts.count })}`,
+      { signal },
+    ),
+
+  tick: (symbol: string, signal?: AbortSignal) => request<Tick>(`/api/market/tick${query({ symbol })}`, { signal }),
+
+  // -- Favoriten und Einstellungen (geräteübergreifend)
+  favorites: (signal?: AbortSignal) => request<string[]>("/api/favorites", { signal }),
+  addFavorite: (symbol: string) => request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, { method: "PUT" }),
+  removeFavorite: (symbol: string) =>
+    request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, { method: "DELETE" }),
+  settings: (signal?: AbortSignal) => request<Record<string, unknown>>("/api/settings", { signal }),
+  putSetting: (key: string, value: unknown) =>
+    request<Record<string, unknown>>(`/api/settings/${encodeURIComponent(key)}`, { method: "PUT", body: { value } }),
+
+  // -- Indikatoren
+  indicators: (signal?: AbortSignal) => request<IndicatorMeta[]>("/api/indicators", { signal }),
+  computeIndicator: (
+    id: string,
+    opts: { symbol: string; timeframe: Timeframe; count?: number; params?: Record<string, unknown> },
     signal?: AbortSignal,
   ) =>
-    request<CandlesResponse>(
-      `/api/market/candles${query({
-        symbol: opts.symbol,
-        timeframe: opts.timeframe,
-        count: opts.count,
-        before: opts.before,
-      })}`,
+    request<IndicatorResult>(`/api/indicators/${encodeURIComponent(id)}/compute`, {
+      method: "POST",
+      body: { symbol: opts.symbol, timeframe: opts.timeframe, count: opts.count ?? 1500, params: opts.params ?? {} },
       signal,
-    ),
+    }),
 
-  tick: (symbol: string, signal?: AbortSignal) => request<Tick>(`/api/market/tick${query({ symbol })}`, signal),
+  // -- Alarme und Push
+  alerts: (signal?: AbortSignal) => request<AlertItem[]>("/api/alerts", { signal }),
+  createAlert: (input: AlertInput) => request<AlertItem>("/api/alerts", { method: "POST", body: input }),
+  updateAlert: (id: number, patch: Partial<Pick<AlertInput, "name" | "repeat" | "cooldown_s" | "config" | "timeframes">> & { active?: boolean }) =>
+    request<AlertItem>(`/api/alerts/${id}`, { method: "PATCH", body: patch }),
+  deleteAlert: (id: number) => request<void>(`/api/alerts/${id}`, { method: "DELETE" }),
+  alertEvents: (limit = 50, signal?: AbortSignal) =>
+    request<AlertEventItem[]>(`/api/alert-events${query({ limit })}`, { signal }),
+  clearAlertEvents: () => request<void>("/api/alert-events", { method: "DELETE" }),
+  pushConfig: (signal?: AbortSignal) => request<PushConfig>("/api/push/config", { signal }),
+  pushSubscribe: (subscription: PushSubscriptionJSON) =>
+    request<void>("/api/push/subscribe", { method: "POST", body: subscription }),
+  pushUnsubscribe: (endpoint: string) => request<void>("/api/push/unsubscribe", { method: "POST", body: { endpoint } }),
+  pushTest: () => request<{ sent: number; failed: number }>("/api/push/test", { method: "POST" }),
 };
