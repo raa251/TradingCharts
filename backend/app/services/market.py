@@ -12,7 +12,7 @@ import asyncio
 import logging
 import uuid
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Callable, Optional
 
 from app.models import (
     Candle,
@@ -49,6 +49,7 @@ class StreamClient:
 class _Stream:
     subscription: Optional[Subscription] = None
     clients: set[StreamClient] = field(default_factory=set)
+    listeners: set[Callable[[MarketEvent], None]] = field(default_factory=set)  # interne Verbraucher (z. B. Alarm-Engine)
     last_tick: Optional[TickEvent] = None
     last_candles: dict[int, CandleEvent] = field(default_factory=dict)
 
@@ -141,13 +142,7 @@ class MarketService:
             if client.key == key:
                 return
             await self._detach_locked(client)
-            stream = self._streams.get(key)
-            if stream is None:
-                stream = _Stream()
-                self._streams[key] = stream
-                stream.subscription = await self.provider.subscribe(
-                    symbol, timeframe, lambda event, k=key: self._on_event(k, event)
-                )
+            stream = await self._acquire_locked(key)
             stream.clients.add(client)
             client.key = key
             client.outbox.clear()
@@ -172,13 +167,48 @@ class MarketService:
         if stream is None:
             return
         stream.clients.discard(client)
-        if not stream.clients:
-            del self._streams[key]
-            if stream.subscription is not None:
-                try:
-                    await self.provider.unsubscribe(stream.subscription)
-                except Exception:
-                    logger.exception("Abmelden vom Provider fehlgeschlagen")
+        await self._release_locked(key, stream)
+
+    async def _acquire_locked(self, key: StreamKey) -> _Stream:
+        stream = self._streams.get(key)
+        if stream is None:
+            stream = _Stream()
+            self._streams[key] = stream
+            symbol, timeframe = key
+            stream.subscription = await self.provider.subscribe(
+                symbol, timeframe, lambda event, k=key: self._on_event(k, event)
+            )
+        return stream
+
+    async def _release_locked(self, key: StreamKey, stream: _Stream) -> None:
+        if stream.clients or stream.listeners:
+            return
+        self._streams.pop(key, None)
+        if stream.subscription is not None:
+            try:
+                await self.provider.unsubscribe(stream.subscription)
+            except Exception:
+                logger.exception("Abmelden vom Provider fehlgeschlagen")
+
+    # -- Interne Listener (ohne WebSocket) ------------------------------------
+    async def add_listener(
+        self, symbol: str, timeframe: Timeframe, callback: Callable[[MarketEvent], None]
+    ) -> tuple[StreamKey, Callable[[MarketEvent], None]]:
+        """Abonniert (Symbol, Timeframe) für interne Dienste. Teilt sich das Provider-Abo mit den Browsern."""
+        key: StreamKey = (symbol, timeframe)
+        async with self._lock:
+            stream = await self._acquire_locked(key)
+            stream.listeners.add(callback)
+        return key, callback
+
+    async def remove_listener(self, handle: tuple[StreamKey, Callable[[MarketEvent], None]]) -> None:
+        key, callback = handle
+        async with self._lock:
+            stream = self._streams.get(key)
+            if stream is None:
+                return
+            stream.listeners.discard(callback)
+            await self._release_locked(key, stream)
 
     # -- Provider-Callbacks ---------------------------------------------------
     def _on_status(self, status: ConnectionStatus) -> None:
@@ -210,3 +240,8 @@ class MarketService:
             message["timeframe"] = timeframe.value
         for client in list(stream.clients):
             client.outbox.put(out_key, message)
+        for callback in list(stream.listeners):
+            try:
+                callback(event)
+            except Exception:
+                logger.exception("Interner Listener fehlgeschlagen")
