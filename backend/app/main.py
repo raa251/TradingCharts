@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, Request
@@ -10,16 +11,24 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app import auth
+from app.api import alerts as alerts_api
 from app.api import rest, user, ws
 from app.db import Database
 from app.config import Settings, get_settings
 from app.errors import ProviderError
 from app.indicators.registry import IndicatorRegistry, default_registry
 from app.providers import MarketDataProvider, create_provider
+from app.services.alerts import AlertEngine
 from app.services.indicators import IndicatorService
 from app.services.market import MarketService
+from app.services.push import PushSender, PushService, SendResult, VapidKeys, WebPushSender
 
 logger = logging.getLogger("app")
+
+
+class _NoSender:
+    def send(self, subscription, payload) -> SendResult:
+        return SendResult(ok=False, error="Web-Push nicht verfügbar")
 
 
 def create_app(
@@ -27,6 +36,7 @@ def create_app(
     settings: Optional[Settings] = None,
     indicators: Optional[IndicatorRegistry] = None,
     database: Optional[Database] = None,
+    push_sender: Optional[PushSender] = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     logging.basicConfig(
@@ -34,17 +44,33 @@ def create_app(
         format="%(asctime)s %(levelname)-7s %(name)s: %(message)s",
     )
 
+    def build_push() -> PushService:
+        keys: Optional[VapidKeys] = None
+        try:
+            keys = VapidKeys(Path(settings.vapid_key_file))
+        except Exception:
+            logger.exception("VAPID-Schlüssel nicht verfügbar – Web-Push ist deaktiviert")
+        sender = push_sender or (WebPushSender(keys, settings.vapid_subject) if keys else _NoSender())
+        return PushService(app.state.db, sender, keys)
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         market = MarketService(provider or create_provider(settings))
         app.state.market = market
         app.state.indicator_service = IndicatorService(market, app.state.indicators)
+        app.state.push = build_push()
+        app.state.alerts = None
         await market.start()  # wirft nicht, wenn MT5 fehlt; Wiederverbindung läuft im Hintergrund
+        if settings.alerts_enabled:
+            app.state.alerts = AlertEngine(market, app.state.indicator_service, app.state.db, app.state.push)
+            await app.state.alerts.start()
         logger.info("TradingCharts-Backend %s gestartet (Provider: %s)", __version__, market.provider.name)
         try:
             yield
         finally:
             logger.info("Beende Backend …")
+            if app.state.alerts is not None:
+                await app.state.alerts.stop()
             await market.stop()
             if owns_db:
                 app.state.db.dispose()
@@ -84,5 +110,6 @@ def create_app(
     app.include_router(rest.router)
     app.include_router(rest.protected)
     app.include_router(user.router)
+    app.include_router(alerts_api.router)
     app.include_router(ws.router)
     return app
