@@ -1,34 +1,39 @@
-"""Einheitliche Indikator-Schnittstelle.
+"""Einheitliche Indikator-Schnittstelle (inkl. Multi-Timeframe).
 
 Indikatoren sind reine Funktionen über Kerzen und kennen weder Chart noch Provider.
-Ihr Ergebnis (`IndicatorResult`) ist ein generischer Container, den das Frontend ohne
-Indikator-spezifischen Code zeichnen kann:
+Sie bekommen einen `IndicatorContext` mit den Kerzen des Chart-Timeframes und – falls der
+Indikator sie über `extra_timeframes()` anfordert – den Kerzen weiterer Timeframes.
 
-- series:  Linien (MA, RSI, ...)       -> LineSeries
-- markers: Signale (Buy/Sell, ...)     -> Marker
+Das Ergebnis (`IndicatorResult`) ist ein generischer Container, den das Frontend ohne
+indikatorspezifischen Code zeichnen kann:
+
+- series:  Linien (MA, RSI, ...)                          -> LineSeries
+- markers: Signale (Buy/Sell/Info)                        -> Marker   (auch Grundlage für Alarme)
 - zones:   Rechtecke (FVG, Order Blocks, Liquidity-Zonen) -> Zone
 - levels:  horizontale Linien (Liquidity Levels, S/R)     -> Level
 
-Neue Indikatoren (SMC etc.) erben von `Indicator`, definieren `meta` und `compute`
-und werden in `registry.py` registriert.
+Neue Indikatoren: `Indicator` erben, `meta` setzen, `compute(ctx)` implementieren und
+als Plugin-Datei in `user_indicators/` ablegen (siehe dort die Vorlage).
 """
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.models import Candle
+from app.models import Candle, Timeframe
 
 
 class IndicatorParam(BaseModel):
     name: str
-    type: Literal["int", "float", "bool", "string"] = "int"
+    type: Literal["int", "float", "bool", "string", "timeframe"] = "int"
     default: Any
     min: Optional[float] = None
     max: Optional[float] = None
+    label: Optional[str] = None
 
 
 class IndicatorMeta(BaseModel):
@@ -37,6 +42,7 @@ class IndicatorMeta(BaseModel):
     description: str = ""
     overlay: bool = Field(default=True, description="True = im Preis-Chart, False = eigenes Panel")
     params: list[IndicatorParam] = []
+    source: Literal["builtin", "plugin"] = "builtin"
 
 
 class SeriesPoint(BaseModel):
@@ -49,6 +55,7 @@ class LineSeries(BaseModel):
     name: str
     points: list[SeriesPoint]
     color: Optional[str] = None
+    style: Literal["line", "step", "histogram"] = "line"
 
 
 class Marker(BaseModel):
@@ -59,12 +66,13 @@ class Marker(BaseModel):
 
 
 class Zone(BaseModel):
-    kind: str  # z. B. "fvg", "order_block", "liquidity"
+    kind: str  # z. B. "fvg_bull", "fvg_bear", "order_block", "liquidity"
     time_from: int
     time_to: Optional[int] = None  # None = bis zur aktuellen Kerze
     price_top: float
     price_bottom: float
     label: str = ""
+    color: Optional[str] = None
 
 
 class Level(BaseModel):
@@ -73,6 +81,7 @@ class Level(BaseModel):
     time_from: int
     time_to: Optional[int] = None
     label: str = ""
+    color: Optional[str] = None
 
 
 class IndicatorResult(BaseModel):
@@ -84,25 +93,59 @@ class IndicatorResult(BaseModel):
     levels: list[Level] = []
 
 
+@dataclass
+class IndicatorContext:
+    symbol: str
+    timeframe: Timeframe
+    candles: list[Candle]
+    params: dict[str, Any]
+    #: Kerzen weiterer Timeframes (nur die, die der Indikator angefordert hat)
+    mtf: dict[Timeframe, list[Candle]] = field(default_factory=dict)
+
+    def candles_for(self, timeframe: Timeframe) -> list[Candle]:
+        """Kerzen eines angeforderten Timeframes (der Chart-Timeframe ist immer verfügbar)."""
+        if timeframe == self.timeframe:
+            return self.candles
+        try:
+            return self.mtf[timeframe]
+        except KeyError:
+            raise KeyError(
+                f"Timeframe {timeframe.value} wurde nicht angefordert (extra_timeframes() des Indikators ergänzen)"
+            ) from None
+
+
 class Indicator(ABC):
     meta: IndicatorMeta
 
+    def extra_timeframes(self, base: Timeframe, params: dict[str, Any]) -> list[Timeframe]:
+        """Weitere Timeframes, die `compute` benötigt (Standard: keine)."""
+        return []
+
     @abstractmethod
-    def compute(self, candles: list[Candle], params: dict[str, Any]) -> IndicatorResult: ...
+    def compute(self, ctx: IndicatorContext) -> IndicatorResult: ...
 
     def resolve_params(self, params: dict[str, Any]) -> dict[str, Any]:
-        """Füllt Defaults auf und validiert Grenzen."""
+        """Füllt Defaults auf, wandelt Typen und prüft Grenzen. Wirft ValueError."""
         resolved: dict[str, Any] = {}
         for p in self.meta.params:
             value = params.get(p.name, p.default)
-            if p.type == "int":
-                value = int(value)
-            elif p.type == "float":
-                value = float(value)
+            try:
+                if p.type == "int":
+                    value = int(value)
+                elif p.type == "float":
+                    value = float(value)
+                elif p.type == "bool":
+                    value = bool(value)
+                elif p.type == "timeframe":
+                    value = Timeframe(value).value
+                else:
+                    value = str(value)
+            except (TypeError, ValueError):
+                raise ValueError(f"Parameter '{p.name}' hat einen ungültigen Wert: {value!r}") from None
             if p.type in ("int", "float"):
                 if p.min is not None and value < p.min:
-                    raise ValueError(f"Parameter '{p.name}' muss >= {p.min} sein")
+                    raise ValueError(f"Parameter '{p.name}' muss >= {p.min:g} sein")
                 if p.max is not None and value > p.max:
-                    raise ValueError(f"Parameter '{p.name}' muss <= {p.max} sein")
+                    raise ValueError(f"Parameter '{p.name}' muss <= {p.max:g} sein")
             resolved[p.name] = value
         return resolved

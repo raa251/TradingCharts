@@ -1,14 +1,17 @@
-"""Referenzimplementierung: Simple Moving Average.
-
-Dient nur als Vorlage für die Indikator-Schnittstelle (kein Trading-Indikator im MVP-Umfang).
-"""
+"""Simple Moving Average (Referenzimplementierung der Indikator-Schnittstelle)."""
 
 from __future__ import annotations
 
-from typing import Any
-
-from app.indicators.base import Indicator, IndicatorMeta, IndicatorParam, IndicatorResult, LineSeries, SeriesPoint
-from app.models import Candle
+from app.indicators.base import (
+    Indicator,
+    IndicatorContext,
+    IndicatorMeta,
+    IndicatorParam,
+    IndicatorResult,
+    LineSeries,
+    SeriesPoint,
+)
+from app.indicators.calc import sma
 
 
 class SmaIndicator(Indicator):
@@ -17,22 +20,15 @@ class SmaIndicator(Indicator):
         name="Simple Moving Average",
         description="Gleitender Durchschnitt der Schlusskurse",
         overlay=True,
-        params=[IndicatorParam(name="period", type="int", default=20, min=1, max=1000)],
+        params=[IndicatorParam(name="period", type="int", default=20, min=1, max=1000, label="Periode")],
     )
 
-    def compute(self, candles: list[Candle], params: dict[str, Any]) -> IndicatorResult:
-        p = self.resolve_params(params)
-        period = p["period"]
-        points: list[SeriesPoint] = []
-        window_sum = 0.0
-        for i, candle in enumerate(candles):
-            window_sum += candle.close
-            if i >= period:
-                window_sum -= candles[i - period].close
-            if i >= period - 1:
-                points.append(SeriesPoint(time=candle.time, value=window_sum / period))
+    def compute(self, ctx: IndicatorContext) -> IndicatorResult:
+        period = ctx.params["period"]
+        values = sma([c.close for c in ctx.candles], period)
+        points = [SeriesPoint(time=c.time, value=v) for c, v in zip(ctx.candles, values) if v is not None]
         return IndicatorResult(
             indicator_id=self.meta.id,
-            params=p,
-            series=[LineSeries(id=f"sma_{period}", name=f"SMA {period}", points=points)],
+            params=ctx.params,
+            series=[LineSeries(id=f"sma_{period}", name=f"SMA {period}", points=points, color="#f0b90b")],
         )
