@@ -14,7 +14,13 @@ import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick,
 const RETRY_MS = 3000;
 const IDLE_LOAD: LoadState = { loading: false, error: null, retryable: false };
 
-export function TradingTerminal() {
+interface TerminalProps {
+  username: string;
+  authEnabled: boolean;
+  onLogout: () => void;
+}
+
+export function TradingTerminal({ username, authEnabled, onLogout }: TerminalProps) {
   const [symbol, setSymbol] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
   const [restored, setRestored] = useState(false);
@@ -157,6 +163,16 @@ export function TradingTerminal() {
         <div className="ml-auto flex items-center gap-5">
           <PriceBox tick={tick} digits={digits} />
           <StatusBadge wsState={wsState} status={status} />
+          {authEnabled && (
+            <button
+              type="button"
+              onClick={onLogout}
+              title={`Angemeldet als ${username}`}
+              className="rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-text"
+            >
+              Abmelden
+            </button>
+          )}
         </div>
       </header>
 
