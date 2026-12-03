@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 
 from app import __version__
 from app import auth
-from app.api import rest, ws
+from app.api import rest, user, ws
 from app.db import Database
 from app.config import Settings, get_settings
 from app.errors import ProviderError
@@ -81,5 +81,6 @@ def create_app(
     app.include_router(auth.router)
     app.include_router(rest.router)
     app.include_router(rest.protected)
+    app.include_router(user.router)
     app.include_router(ws.router)
     return app
