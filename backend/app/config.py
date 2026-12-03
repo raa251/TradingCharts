@@ -17,6 +17,15 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     cors_origins: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
 
+    # Datenbank (SQLite im MVP, später z. B. postgresql+psycopg://...)
+    database_url: str = "sqlite:///./data/tradingcharts.db"
+
+    # Login (Einzelbenutzer). Nur für lokale Entwicklung/Tests abschaltbar.
+    auth_enabled: bool = True
+    session_ttl_days: int = 30
+    login_max_failures: int = 5
+    login_window_s: int = 300
+
     # Datenquelle
     provider: str = "mt5"
 
