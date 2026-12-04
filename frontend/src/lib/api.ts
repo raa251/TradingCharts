@@ -137,6 +137,13 @@ export const api = {
       signal,
     }),
 
+  indicatorIssues: (signal?: AbortSignal) =>
+    request<{ file: string; message: string }[]>("/api/indicators/issues", { signal }),
+  reloadIndicators: () =>
+    request<{ indicators: string[]; issues: { file: string; message: string }[] }>("/api/indicators/reload", {
+      method: "POST",
+    }),
+
   // -- Alarme und Push
   alerts: (signal?: AbortSignal) => request<AlertItem[]>("/api/alerts", { signal }),
   createAlert: (input: AlertInput) => request<AlertItem>("/api/alerts", { method: "POST", body: input }),
