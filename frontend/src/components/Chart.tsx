@@ -13,7 +13,16 @@ import {
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { ApiError, api } from "@/lib/api";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
-import type { Candle, OhlcBar, Timeframe } from "@/lib/types";
+import { IndicatorLayers } from "@/lib/indicatorLayers";
+import type { Candle, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
+
+/** Ein im Chart darzustellender Indikator (Ergebnis kann noch fehlen, solange berechnet wird). */
+export interface IndicatorRenderItem {
+  uid: string;
+  meta: IndicatorMeta;
+  result: IndicatorResult | null;
+  visible: boolean;
+}
 
 export interface ChartHandle {
   /** Live-Update für die laufende/neue Kerze */
@@ -33,6 +42,7 @@ interface Props {
   digits: number;
   /** Erhöhen, um die Historie neu zu laden (z. B. nach Reconnect) */
   reloadKey: number;
+  indicators: IndicatorRenderItem[];
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
@@ -53,10 +63,11 @@ const toBar = (c: Candle): CandlestickData<UTCTimestamp> => ({
   close: c.close,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
+  const layersRef = useRef<IndicatorLayers | null>(null);
 
   const candlesRef = useRef<Candle[]>([]);
   const pendingRef = useRef<Candle[]>([]);
@@ -158,6 +169,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, onHover, onLastCan
     });
     chartRef.current = chart;
     seriesRef.current = series;
+    layersRef.current = new IndicatorLayers(chart, series, () => candlesRef.current.map((c) => c.time));
 
     chart.subscribeCrosshairMove((param) => {
       const data = param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined;
@@ -179,6 +191,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, onHover, onLastCan
     });
 
     return () => {
+      layersRef.current?.dispose();
+      layersRef.current = null;
       chart.remove();
       chartRef.current = null;
       seriesRef.current = null;
@@ -187,6 +201,15 @@ export function Chart({ symbol, timeframe, digits, reloadKey, onHover, onLastCan
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
+  useEffect(() => {
+    const layers = layersRef.current;
+    if (!layers) return;
+    const shown = indicators.filter((i) => i.visible && i.result);
+    layers.retain(new Set(shown.map((i) => i.uid)));
+    for (const item of shown) layers.set(item.uid, item.meta, item.result as IndicatorResult);
+  }, [indicators]);
 
   // Preisformat folgt den Nachkommastellen des Symbols
   useEffect(() => {
