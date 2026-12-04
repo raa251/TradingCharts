@@ -9,9 +9,12 @@ interface Props {
   /** Symbole können nur geladen werden, wenn MT5 verbunden ist */
   enabled: boolean;
   onSelect: (symbol: SymbolInfo) => void;
+  /** Favoriten des Benutzers (Namen); optional */
+  favorites?: string[];
+  onToggleFavorite?: (symbol: string) => void;
 }
 
-export function SymbolPicker({ value, enabled, onSelect }: Props) {
+export function SymbolPicker({ value, enabled, onSelect, favorites = [], onToggleFavorite }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [items, setItems] = useState<SymbolInfo[]>([]);
@@ -68,6 +71,18 @@ export function SymbolPicker({ value, enabled, onSelect }: Props) {
     if (open) inputRef.current?.focus();
   }, [open]);
 
+  const favSet = new Set(favorites);
+  const isFav = (name: string) => favSet.has(name);
+  // Favoriten zuerst; ohne Suche auch dann, wenn sie nicht in der Market-Watch-Liste stehen
+  const shown: SymbolInfo[] = (() => {
+    const base = [...items].sort((a, b) => Number(isFav(b.name)) - Number(isFav(a.name)));
+    if (query.trim() !== "") return base;
+    const missing = favorites
+      .filter((f) => !base.some((s) => s.name === f))
+      .map((f) => ({ name: f, description: "" }) as SymbolInfo);
+    return [...missing, ...base].sort((a, b) => Number(isFav(b.name)) - Number(isFav(a.name)));
+  })();
+
   const choose = (s: SymbolInfo) => {
     onSelect(s);
     setOpen(false);
@@ -89,7 +104,7 @@ export function SymbolPicker({ value, enabled, onSelect }: Props) {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-50 mt-1 w-80 rounded-md border border-border bg-panel shadow-xl">
+        <div className="absolute left-0 top-full z-50 mt-1 w-80 max-w-[calc(100vw-1.5rem)] rounded-md border border-border bg-panel shadow-xl">
           <input
             ref={inputRef}
             value={query}
@@ -97,12 +112,12 @@ export function SymbolPicker({ value, enabled, onSelect }: Props) {
             onKeyDown={(e) => {
               if (e.key === "ArrowDown") {
                 e.preventDefault();
-                setActive((a) => Math.min(items.length - 1, a + 1));
+                setActive((a) => Math.min(shown.length - 1, a + 1));
               } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setActive((a) => Math.max(0, a - 1));
-              } else if (e.key === "Enter" && items[active]) {
-                choose(items[active]);
+              } else if (e.key === "Enter" && shown[active]) {
+                choose(shown[active]);
               }
             }}
             placeholder="Symbol suchen …"
@@ -117,7 +132,7 @@ export function SymbolPicker({ value, enabled, onSelect }: Props) {
             {enabled && !error && !loading && items.length === 0 && (
               <li className="px-3 py-2 text-xs text-muted">Keine Treffer</li>
             )}
-            {items.map((s, i) => (
+            {shown.map((s, i) => (
               <li
                 key={s.name}
                 role="option"
@@ -128,7 +143,23 @@ export function SymbolPicker({ value, enabled, onSelect }: Props) {
                   i === active ? "bg-hover" : ""
                 }`}
               >
-                <span className="font-medium">{s.name}</span>
+                <span className="flex items-center gap-2">
+                  {onToggleFavorite && (
+                    <button
+                      type="button"
+                      aria-label={isFav(s.name) ? `${s.name} aus Favoriten entfernen` : `${s.name} zu Favoriten`}
+                      aria-pressed={isFav(s.name)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onToggleFavorite(s.name);
+                      }}
+                      className={`text-base leading-none ${isFav(s.name) ? "text-yellow-400" : "text-muted hover:text-fg"}`}
+                    >
+                      {isFav(s.name) ? "★" : "☆"}
+                    </button>
+                  )}
+                  <span className="font-medium">{s.name}</span>
+                </span>
                 <span className="truncate text-xs text-muted">{s.description}</span>
               </li>
             ))}
