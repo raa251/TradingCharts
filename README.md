@@ -36,6 +36,20 @@ Dann http://localhost:3000 öffnen. Alternativ: `.\start.ps1` im Projektroot (ri
 
 Ohne laufendes MT5 bleibt die Website benutzbar: Der Status zeigt „MT5 getrennt“, das Backend verbindet automatisch neu, sobald das Terminal verfügbar ist.
 
+## Serverbetrieb (Windows-PC dauerhaft, Zugriff vom Handy/Laptop)
+
+1. **Tailscale** auf dem PC, Smartphone und Laptop installieren (gleiches Konto). Der PC ist nur im Tailnet erreichbar, nicht im Internet.
+2. Benutzer anlegen: `cd backend; .\.venv\Scripts\python.exe -m app.cli create-user <name>` (Passwort wird abgefragt).
+3. `deploy\tailscale-serve.ps1` einmal ausführen (HTTPS auf Port 443: `/` → Frontend, `/api` und `/ws` → Backend) und die ausgegebene
+   Adresse in `backend\.env` als `TC_CORS_ORIGINS` eintragen.
+4. `deploy\run-server.ps1` startet Backend + Frontend im Hintergrund (Logs in `data\logs`).
+   `deploy\install-autostart.ps1` startet das bei Windows-Anmeldung automatisch. MT5 muss im selben Benutzerkonto laufen (Autostart + Autologin).
+5. Auf dem Handy die HTTPS-Adresse öffnen, einloggen, „Zum Home-Bildschirm“ (iPhone: nötig für Push) und unter 🔔 → Push aktivieren.
+
+**Alarme** laufen im Backend rund um die Uhr (Preis- und Indikatoralarme, je 1–4 Timeframes) und kommen per Web-Push aufs Handy.
+**Eigene Indikatoren**: Python-Dateien in `backend/user_indicators/` (Vorlage `_template.py`), Panel „Indikatoren“ → „Plugins neu laden“.
+Ein Indikator fordert weitere Timeframes über `extra_timeframes()` an; das Backend holt sie und richtet sie ohne Lookahead aus.
+
 ## Konfiguration
 
 Siehe `backend/.env.example`. Wichtig:
