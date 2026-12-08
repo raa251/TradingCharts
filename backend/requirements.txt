@@ -6,3 +6,5 @@ sqlalchemy>=2.0
 pywebpush>=2.0
 # Offizielles MT5-Paket, nur unter Windows verfügbar
 MetaTrader5>=5.0.45; sys_platform == "win32"
+# Zeitzonen-Datenbank für zoneinfo (Session-Filter von Indikatoren); unter Windows nicht im System enthalten
+tzdata; sys_platform == "win32"
