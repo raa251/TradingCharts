@@ -171,7 +171,7 @@ export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey 
     () =>
       items.flatMap((i) => {
         const meta = metaById.get(i.id);
-        return meta ? [{ uid: i.uid, meta, result: results[i.uid] ?? null, visible: i.visible }] : [];
+        return meta ? [{ uid: i.uid, meta, params: i.params, result: results[i.uid] ?? null, visible: i.visible }] : [];
       }),
     [items, metaById, results],
   );

@@ -21,6 +21,7 @@ import type { Candle, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from 
 export interface IndicatorRenderItem {
   uid: string;
   meta: IndicatorMeta;
+  params: Record<string, unknown>;
   result: IndicatorResult | null;
   visible: boolean;
 }

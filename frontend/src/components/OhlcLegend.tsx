@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { formatPrice, formatUtcDateTime } from "@/lib/format";
 import type { OhlcBar, Timeframe } from "@/lib/types";
 
@@ -8,10 +9,12 @@ interface Props {
   timeframe: Timeframe;
   bar: OhlcBar | null;
   digits: number;
+  /** Zusätzliche, anklickbare Zeilen unter der OHLC-Anzeige (z. B. die Indikator-Legende) */
+  children?: ReactNode;
 }
 
 /** OHLC-Anzeige oben links im Chart: Hover-Kerze oder – ohne Hover – die aktuelle Kerze. */
-export function OhlcLegend({ symbol, timeframe, bar, digits }: Props) {
+export function OhlcLegend({ symbol, timeframe, bar, digits, children }: Props) {
   const change = bar ? bar.close - bar.open : 0;
   const pct = bar && bar.open !== 0 ? (change / bar.open) * 100 : 0;
   const color = change >= 0 ? "text-up" : "text-down";
@@ -46,8 +49,7 @@ export function OhlcLegend({ symbol, timeframe, bar, digits }: Props) {
         )}
       </div>
       <div className="mt-0.5 text-[11px] text-muted">{bar ? formatUtcDateTime(bar.time) : "Zeiten in UTC"}</div>
-      {/* Platz für spätere Indikator-Legenden (je Indikator eine Zeile) */}
-      <div id="indicator-legend" />
+      {children}
     </div>
   );
 }

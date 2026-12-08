@@ -10,6 +10,7 @@ import { TimeframeBar } from "@/components/TimeframeBar";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
 import { ChartSettings } from "@/components/ChartSettings";
+import { IndicatorLegend } from "@/components/IndicatorLegend";
 import { useChartTheme } from "@/hooks/useChartTheme";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useIndicators } from "@/hooks/useIndicators";
@@ -256,7 +257,15 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           indicators={ind.renderItems}
           theme={theme}
         />
-        <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits} />
+        <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits}>
+          <IndicatorLegend
+            items={ind.renderItems}
+            errors={ind.errors}
+            onToggle={ind.toggle}
+            onRemove={ind.remove}
+            onOpenPanel={() => setPanel("indicators")}
+          />
+        </OhlcLegend>
         {overlay && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
             <div
