@@ -13,6 +13,7 @@ import {
 import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
 import { ApiError, api } from "@/lib/api";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
+import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
 import type { Candle, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
 
@@ -43,6 +44,7 @@ interface Props {
   /** Erhöhen, um die Historie neu zu laden (z. B. nach Reconnect) */
   reloadKey: number;
   indicators: IndicatorRenderItem[];
+  theme: ChartTheme;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
@@ -63,7 +65,27 @@ const toBar = (c: Candle): CandlestickData<UTCTimestamp> => ({
   close: c.close,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, onHover, onLastCandle, onLoadState, ref }: Props) {
+/** Optionen des Charts und der Kerzenserie, abgeleitet aus der Benutzer-Darstellung. */
+const chartOptions = (t: ChartTheme) => ({
+  layout: { background: { type: ColorType.Solid, color: t.background }, textColor: t.textColor },
+  grid: {
+    vertLines: { color: t.gridColor, visible: t.gridVisible },
+    horzLines: { color: t.gridColor, visible: t.gridVisible },
+  },
+  rightPriceScale: { borderColor: t.borderColor },
+  timeScale: { borderColor: t.borderColor },
+});
+
+const seriesOptions = (t: ChartTheme) => ({
+  upColor: t.upColor,
+  downColor: t.downColor,
+  borderUpColor: t.borderUpColor,
+  borderDownColor: t.borderDownColor,
+  wickUpColor: t.wickUpColor,
+  wickDownColor: t.wickDownColor,
+});
+
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -81,6 +103,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, onHove
   callbacks.current = { onHover, onLastCandle, onLoadState };
   const current = useRef({ symbol, timeframe });
   current.current = { symbol, timeframe };
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
 
   const applyLive = (candle: Candle) => {
     const series = seriesRef.current;
@@ -146,27 +170,17 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, onHove
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
+    const base = chartOptions(themeRef.current);
     const chart = createChart(container, {
       autoSize: true,
-      layout: {
-        background: { type: ColorType.Solid, color: "#131722" },
-        textColor: "#d1d4dc",
-        fontSize: 12,
-        attributionLogo: true,
-      },
-      grid: { vertLines: { color: "#1e222d" }, horzLines: { color: "#1e222d" } },
+      ...base,
+      // Das TradingView-Logo ist abgeschaltet; der Lizenzhinweis steht im Darstellungs-Panel.
+      layout: { ...base.layout, fontSize: 12, attributionLogo: false },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { borderColor: "#2a2e39", scaleMargins: { top: 0.1, bottom: 0.08 } },
-      timeScale: { borderColor: "#2a2e39", timeVisible: true, secondsVisible: false, rightOffset: 8 },
+      rightPriceScale: { ...base.rightPriceScale, scaleMargins: { top: 0.1, bottom: 0.08 } },
+      timeScale: { ...base.timeScale, timeVisible: true, secondsVisible: false, rightOffset: 8 },
     });
-    const series = chart.addSeries(CandlestickSeries, {
-      upColor: "#26a69a",
-      downColor: "#ef5350",
-      borderUpColor: "#26a69a",
-      borderDownColor: "#ef5350",
-      wickUpColor: "#26a69a",
-      wickDownColor: "#ef5350",
-    });
+    const series = chart.addSeries(CandlestickSeries, seriesOptions(themeRef.current));
     chartRef.current = chart;
     seriesRef.current = series;
     layersRef.current = new IndicatorLayers(chart, series, () => candlesRef.current.map((c) => c.time));
@@ -201,6 +215,12 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, onHove
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Darstellung (Farben, Hintergrund, Gitter) live übernehmen
+  useEffect(() => {
+    chartRef.current?.applyOptions(chartOptions(theme));
+    seriesRef.current?.applyOptions(seriesOptions(theme));
+  }, [theme]);
 
   // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
   useEffect(() => {

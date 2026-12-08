@@ -9,11 +9,20 @@ import { SymbolPicker } from "@/components/SymbolPicker";
 import { TimeframeBar } from "@/components/TimeframeBar";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
+import { ChartSettings } from "@/components/ChartSettings";
+import { useChartTheme } from "@/hooks/useChartTheme";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useIndicators } from "@/hooks/useIndicators";
 import { useMarketStream } from "@/hooks/useMarketStream";
 import { api } from "@/lib/api";
 import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
+
+type PanelName = "indicators" | "alerts" | "appearance";
+const PANEL_TITLES: Record<PanelName, string> = {
+  indicators: "Indikatoren",
+  alerts: "Alarme",
+  appearance: "Darstellung",
+};
 
 const RETRY_MS = 3000;
 const IDLE_LOAD: LoadState = { loading: false, error: null, retryable: false };
@@ -35,9 +44,10 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const [load, setLoad] = useState<LoadState>(IDLE_LOAD);
   const [reloadKey, setReloadKey] = useState(0);
   const [streamError, setStreamError] = useState<string | null>(null);
-  const [panel, setPanel] = useState<"indicators" | "alerts" | null>(null);
+  const [panel, setPanel] = useState<PanelName | null>(null);
   const chartRef = useRef<ChartHandle>(null);
   const { favorites, toggle: toggleFavorite } = useFavorites();
+  const { theme, setTheme, reset: resetTheme } = useChartTheme();
 
   const { wsState, status } = useMarketStream({
     symbol,
@@ -168,8 +178,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           ? { title: "Lade Kerzen …", text: "" }
           : null;
 
-  const togglePanel = (name: "indicators" | "alerts") => setPanel((p) => (p === name ? null : name));
-  const panelButton = (name: "indicators" | "alerts", label: string, badge?: number) => (
+  const togglePanel = (name: PanelName) => setPanel((p) => (p === name ? null : name));
+  const panelButton = (name: PanelName, label: string, badge?: number) => (
     <button
       type="button"
       onClick={() => togglePanel(name)}
@@ -201,6 +211,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           <div className="hidden md:flex md:gap-1">
             {panelButton("indicators", "ƒx Indikatoren", ind.items.length || undefined)}
             {panelButton("alerts", "🔔 Alarme")}
+            {panelButton("appearance", "🎨 Darstellung")}
           </div>
           <div className="ml-auto flex items-center gap-3 md:gap-5">
             <PriceBox tick={tick} digits={digits} />
@@ -223,6 +234,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           <div className="h-5 w-px shrink-0 bg-border" />
           {panelButton("indicators", "ƒx", ind.items.length || undefined)}
           {panelButton("alerts", "🔔")}
+          {panelButton("appearance", "🎨")}
           {authEnabled && (
             <button type="button" onClick={onLogout} className="shrink-0 rounded px-2 py-1 text-xs text-muted">
               Abmelden
@@ -242,6 +254,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           onLastCandle={setLastCandle}
           onLoadState={setLoad}
           indicators={ind.renderItems}
+          theme={theme}
         />
         <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits} />
         {overlay && (
@@ -267,11 +280,11 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
 
         {panel && (
           <aside
-            aria-label={panel === "indicators" ? "Indikatoren" : "Alarme"}
+            aria-label={PANEL_TITLES[panel]}
             className="absolute inset-x-0 bottom-0 z-30 flex h-[70%] flex-col rounded-t-xl border-t border-border bg-panel shadow-2xl md:inset-y-0 md:left-auto md:right-0 md:h-auto md:w-96 md:rounded-none md:border-l md:border-t-0"
           >
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
-              <h2 className="text-sm font-semibold">{panel === "indicators" ? "Indikatoren" : "Alarme"}</h2>
+              <h2 className="text-sm font-semibold">{PANEL_TITLES[panel]}</h2>
               <button type="button" onClick={() => setPanel(null)} aria-label="Schließen" className="rounded px-2 py-1 text-muted hover:bg-hover">
                 ✕
               </button>
@@ -290,6 +303,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
                   onParams={ind.setParams}
                   onReloaded={ind.reloadMetas}
                 />
+              ) : panel === "appearance" ? (
+                <ChartSettings theme={theme} onChange={setTheme} onReset={resetTheme} />
               ) : (
                 <AlertsPanel symbol={symbol} timeframe={timeframe} lastPrice={tick?.bid ?? null} />
               )}
