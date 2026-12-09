@@ -149,6 +149,38 @@ export interface ActiveIndicator {
   visible: boolean;
 }
 
+// ---- Backtest (Replay) ----------------------------------------------------------
+
+export interface ReplayState {
+  id: string;
+  symbol: string;
+  requested_start: number;
+  start_time: number;
+  /** Öffnungszeit der letzten sichtbaren M1-Kerze */
+  cursor_time: number;
+  /** Aktueller Replay-Zeitpunkt (cursor_time + 60) */
+  now_time: number;
+  ended: boolean;
+  end_reason: string | null;
+  notice: string | null;
+  server_utc_offset_seconds: number;
+  created_at: number;
+}
+
+export interface ReplayStep {
+  state: ReplayState;
+  advanced: number;
+  candles: Candle[];
+}
+
+export interface ReplayStartInput {
+  symbol: string;
+  start?: number;
+  random?: boolean;
+  range_from?: number;
+  range_to?: number;
+}
+
 // ---- Alarme ------------------------------------------------------------------
 
 export type AlertType = "price" | "indicator";

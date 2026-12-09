@@ -10,6 +10,9 @@ import type {
   IndicatorResult,
   Me,
   PushConfig,
+  ReplayStartInput,
+  ReplayState,
+  ReplayStep,
   SymbolInfo,
   Tick,
   Timeframe,
@@ -142,6 +145,29 @@ export const api = {
   reloadIndicators: () =>
     request<{ indicators: string[]; issues: { file: string; message: string }[] }>("/api/indicators/reload", {
       method: "POST",
+    }),
+
+  // -- Backtest (Replay): Zustand liegt im Backend, alle Daten enden am Replay-Zeitpunkt
+  createReplay: (input: ReplayStartInput) => request<ReplayState>("/api/replay", { method: "POST", body: input }),
+  replayState: (id: string, signal?: AbortSignal) => request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
+  stepReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
+    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, { method: "POST", body }),
+  deleteReplay: (id: string) => request<void>(`/api/replay/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  replayCandles: (id: string, opts: { timeframe: Timeframe; count?: number; before?: number }, signal?: AbortSignal) =>
+    request<CandlesResponse>(
+      `/api/replay/${encodeURIComponent(id)}/candles${query({ timeframe: opts.timeframe, count: opts.count, before: opts.before })}`,
+      { signal },
+    ),
+  replayCompute: (
+    id: string,
+    indicatorId: string,
+    opts: { timeframe: Timeframe; count?: number; params?: Record<string, unknown> },
+    signal?: AbortSignal,
+  ) =>
+    request<IndicatorResult>(`/api/replay/${encodeURIComponent(id)}/indicators/${encodeURIComponent(indicatorId)}/compute`, {
+      method: "POST",
+      body: { timeframe: opts.timeframe, count: opts.count ?? 1500, params: opts.params ?? {} },
+      signal,
     }),
 
   // -- Alarme und Push

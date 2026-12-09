@@ -10,19 +10,23 @@ import { TimeframeBar } from "@/components/TimeframeBar";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
 import { ChartSettings } from "@/components/ChartSettings";
+import { ReplayBar } from "@/components/ReplayBar";
+import { ReplayPanel } from "@/components/ReplayPanel";
 import { IndicatorLegend } from "@/components/IndicatorLegend";
 import { useChartTheme } from "@/hooks/useChartTheme";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useIndicators } from "@/hooks/useIndicators";
 import { useMarketStream } from "@/hooks/useMarketStream";
+import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
 import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
 
-type PanelName = "indicators" | "alerts" | "appearance";
+type PanelName = "indicators" | "alerts" | "appearance" | "backtest";
 const PANEL_TITLES: Record<PanelName, string> = {
   indicators: "Indikatoren",
   alerts: "Alarme",
   appearance: "Darstellung",
+  backtest: "Backtest",
 };
 
 const RETRY_MS = 3000;
@@ -50,11 +54,22 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const { favorites, toggle: toggleFavorite } = useFavorites();
   const { theme, setTheme, reset: resetTheme } = useChartTheme();
 
+  const replay = useReplay({
+    timeframe,
+    onCandles: (cs) => cs.forEach((c) => chartRef.current?.applyCandle(c)),
+  });
+  const replayId = replay.state?.id ?? null;
+  const replayActive = replayId !== null;
+  const replayActiveRef = useRef(false);
+  replayActiveRef.current = replayActive;
+
   const { wsState, status } = useMarketStream({
     symbol,
     timeframe,
     onTick: setTick,
-    onCandle: (candle) => chartRef.current?.applyCandle(candle),
+    onCandle: (candle) => {
+      if (!replayActiveRef.current) chartRef.current?.applyCandle(candle); // im Backtest keine Live-Kerzen
+    },
     onOpen: ({ reconnect }) => {
       if (reconnect) setReloadKey((k) => k + 1); // Lücken nach Verbindungsabbruch schließen
     },
@@ -63,12 +78,16 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const providerState = status?.state;
   const connected = wsState === "open" && providerState === "connected";
 
+  // Bei schneller Wiedergabe Indikatoren höchstens alle 800 ms neu berechnen
+  const replayBarKey = useThrottledValue(replay.state?.cursor_time ?? null, 800, replayActive);
+
   const ind = useIndicators({
     symbol,
     timeframe,
-    connected,
-    barKey: lastCandle?.time ?? null,
+    connected: connected || replayActive,
+    barKey: replayActive ? replayBarKey : (lastCandle?.time ?? null),
     reloadKey,
+    replayId,
   });
 
   // zuletzt gewähltes Symbol/Timeframe wiederherstellen
@@ -155,6 +174,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
 
   const changeSymbol = (name: string, newDigits: number) => {
     if (name === symbol) return;
+    if (replayActive) replay.stop(); // Backtest gehört zu einem Symbol
     setSymbol(name);
     setDigits(newDigits);
     setTick(null);
@@ -213,9 +233,10 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
             {panelButton("indicators", "ƒx Indikatoren", ind.items.length || undefined)}
             {panelButton("alerts", "🔔 Alarme")}
             {panelButton("appearance", "🎨 Darstellung")}
+            {panelButton("backtest", "⏪ Backtest")}
           </div>
           <div className="ml-auto flex items-center gap-3 md:gap-5">
-            <PriceBox tick={tick} digits={digits} />
+            <PriceBox tick={replayActive ? null : tick} digits={digits} />
             <StatusBadge wsState={wsState} status={status} />
             {authEnabled && (
               <button
@@ -236,6 +257,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           {panelButton("indicators", "ƒx", ind.items.length || undefined)}
           {panelButton("alerts", "🔔")}
           {panelButton("appearance", "🎨")}
+          {panelButton("backtest", "⏪")}
           {authEnabled && (
             <button type="button" onClick={onLogout} className="shrink-0 rounded px-2 py-1 text-xs text-muted">
               Abmelden
@@ -256,6 +278,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           onLoadState={setLoad}
           indicators={ind.renderItems}
           theme={theme}
+          replayId={replayId}
         />
         <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits}>
           <IndicatorLegend
@@ -266,6 +289,19 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
             onOpenPanel={() => setPanel("indicators")}
           />
         </OhlcLegend>
+        {replay.state && (
+          <ReplayBar
+            state={replay.state}
+            playing={replay.playing}
+            speed={replay.speed}
+            timeframe={timeframe}
+            error={replay.error}
+            onPlaying={replay.setPlaying}
+            onSpeed={replay.setSpeed}
+            onStep={(unit) => void replay.step(unit, 1)}
+            onStop={replay.stop}
+          />
+        )}
         {overlay && (
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
             <div
@@ -311,6 +347,15 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
                   onToggle={ind.toggle}
                   onParams={ind.setParams}
                   onReloaded={ind.reloadMetas}
+                />
+              ) : panel === "backtest" ? (
+                <ReplayPanel
+                  symbol={symbol}
+                  state={replay.state}
+                  busy={replay.busy}
+                  error={replay.error}
+                  onStart={replay.start}
+                  onStop={replay.stop}
                 />
               ) : panel === "appearance" ? (
                 <ChartSettings theme={theme} onChange={setTheme} onReset={resetTheme} />

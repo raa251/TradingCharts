@@ -46,6 +46,8 @@ interface Props {
   reloadKey: number;
   indicators: IndicatorRenderItem[];
   theme: ChartTheme;
+  /** Backtest-Sitzung: Kerzen kommen dann vom Replay statt live (endet am Replay-Zeitpunkt) */
+  replayId?: string | null;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
@@ -65,6 +67,16 @@ const toBar = (c: Candle): CandlestickData<UTCTimestamp> => ({
   low: c.low,
   close: c.close,
 });
+
+/** Kerzenquelle: live vom Marktdaten-Endpunkt oder – im Backtest – von der Replay-Sitzung. */
+const fetchCandles = (
+  replayId: string | null | undefined,
+  opts: { symbol: string; timeframe: Timeframe; count: number; before?: number },
+  signal?: AbortSignal,
+) =>
+  replayId
+    ? api.replayCandles(replayId, { timeframe: opts.timeframe, count: opts.count, before: opts.before }, signal)
+    : api.candles(opts, signal);
 
 /** Optionen des Charts und der Kerzenserie, abgeleitet aus der Benutzer-Darstellung. */
 const chartOptions = (t: ChartTheme) => ({
@@ -86,7 +98,7 @@ const seriesOptions = (t: ChartTheme) => ({
   wickDownColor: t.wickDownColor,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -106,6 +118,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   current.current = { symbol, timeframe };
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const replayRef = useRef(replayId);
+  replayRef.current = replayId;
 
   const applyLive = (candle: Candle) => {
     const series = seriesRef.current;
@@ -151,7 +165,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     const requestId = requestRef.current;
     loadingMoreRef.current = true;
     try {
-      const res = await api.candles({ symbol: sym, timeframe: tf, count: PAGE_CANDLES, before: first.time });
+      const res = await fetchCandles(replayRef.current, { symbol: sym, timeframe: tf, count: PAGE_CANDLES, before: first.time });
       if (requestId !== requestRef.current) return;
       const added = prependOlder(candlesRef.current, res.candles);
       if (added === 0 || res.candles.length < PAGE_CANDLES) noMoreRef.current = true;
@@ -245,7 +259,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     const series = seriesRef.current;
     if (!chart || !series || !symbol) return;
 
-    const key = `${symbol}|${timeframe}`;
+    const key = `${symbol}|${timeframe}|${replayId ?? ""}`;
     const isNewView = shownKeyRef.current !== key;
     const requestId = ++requestRef.current;
     const controller = new AbortController();
@@ -265,7 +279,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
 
     (async () => {
       try {
-        const res = await api.candles({ symbol, timeframe, count: INITIAL_CANDLES }, controller.signal);
+        const res = await fetchCandles(replayId, { symbol, timeframe, count: INITIAL_CANDLES }, controller.signal);
         if (requestId !== requestRef.current) return;
         const list = res.candles;
         candlesRef.current = list;
@@ -305,7 +319,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
 
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframe, reloadKey]);
+  }, [symbol, timeframe, reloadKey, replayId]);
 
   return <div ref={containerRef} className="absolute inset-0" data-testid="chart" />;
 }

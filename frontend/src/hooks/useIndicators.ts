@@ -20,6 +20,8 @@ interface Options {
   barKey: number | null;
   /** Erhöhen, um sofort neu zu berechnen (z. B. nach Reconnect) */
   reloadKey: number;
+  /** Backtest-Sitzung: Berechnung auf den Replay-Kerzen (nur Daten bis zum Replay-Zeitpunkt) */
+  replayId?: string | null;
 }
 
 function defaultParams(meta: IndicatorMeta): Record<string, unknown> {
@@ -51,7 +53,7 @@ function sanitize(value: unknown): ActiveIndicator[] {
  * Aktive Indikatoren des Benutzers (geräteübergreifend gespeichert) und ihre Ergebnisse für das aktuelle
  * Symbol/Timeframe. Mehrere Timeframes holt das Backend selbst (der Indikator fordert sie an).
  */
-export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey }: Options) {
+export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey, replayId = null }: Options) {
   const [metas, setMetas] = useState<IndicatorMeta[]>([]);
   const [items, setItems] = useState<ActiveIndicator[]>([]);
   const [results, setResults] = useState<Record<string, IndicatorResult>>({});
@@ -89,7 +91,7 @@ export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey 
   const metaById = useMemo(() => new Map(metas.map((m) => [m.id, m])), [metas]);
 
   // Ergebnisse verwerfen, wenn sich die Ansicht ändert (sie gehören zu Symbol + Timeframe)
-  const viewKey = `${symbol}|${timeframe}`;
+  const viewKey = `${symbol}|${timeframe}|${replayId ?? ""}`;
   useEffect(() => {
     setResults({});
     setErrors({});
@@ -112,7 +114,11 @@ export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey 
     const requestId = ++requestRef.current;
     setBusy(true);
     const settled = await Promise.allSettled(
-      active.map((i) => api.computeIndicator(i.id, { symbol, timeframe, count: CANDLES, params: i.params })),
+      active.map((i) =>
+        replayId
+          ? api.replayCompute(replayId, i.id, { timeframe, count: CANDLES, params: i.params })
+          : api.computeIndicator(i.id, { symbol, timeframe, count: CANDLES, params: i.params }),
+      ),
     );
     if (requestId !== requestRef.current) return; // veraltet
     const nextResults: Record<string, IndicatorResult> = {};
@@ -127,19 +133,19 @@ export function useIndicators({ symbol, timeframe, connected, barKey, reloadKey 
     setErrors(nextErrors);
     setBusy(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [symbol, timeframe, connected, signature, metaById]);
+  }, [symbol, timeframe, connected, signature, metaById, replayId]);
 
   useEffect(() => {
     void compute();
   }, [compute, barKey, reloadKey]);
 
   useEffect(() => {
-    if (!connected || !symbol) return;
+    if (!connected || !symbol || replayId) return; // im Backtest rechnet nur der Replay-Zeitpunkt (barKey)
     const timer = setInterval(() => {
       if (typeof document === "undefined" || document.visibilityState === "visible") void compute();
     }, REFRESH_MS);
     return () => clearInterval(timer);
-  }, [compute, connected, symbol]);
+  }, [compute, connected, symbol, replayId]);
 
   // -- Änderungen
   const add = useCallback(
