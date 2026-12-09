@@ -15,7 +15,11 @@ FastAPI-Backend  ──  MarketDataProvider (austauschbar)
 - Node.js 20+
 - MetaTrader 5 installiert, **gestartet und eingeloggt**
 
-## Start
+## Schnellinstallation (Windows-Server-PC)
+
+`install.bat` doppelklicken. Es installiert fehlendes Python 3.12/Node.js per winget, richtet Backend und Frontend ein, legt Benutzer an, trägt die Tailscale-Adresse in `backend\.env` ein und bietet Tailscale-Veröffentlichung und Autostart an. Danach startet `start-server.bat` alles im Hintergrund. Nach einer winget-Installation das Fenster schließen und `install.bat` erneut starten.
+
+## Start (manuell)
 
 ```powershell
 # Backend
