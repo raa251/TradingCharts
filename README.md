@@ -88,6 +88,13 @@ cd frontend; npm test; npm run typecheck
 
 Die Backend-Tests nutzen einen Fake des MT5-Moduls und laufen daher auch ohne MetaTrader.
 
+## Backtest, Zeichentool, Darstellung
+
+- **Backtest** (Button „⏪ Backtest“): Startzeitpunkt (UTC) wählen oder zufällig aus den letzten 3 Monaten / 1 / 2 Jahren ziehen und ab dort vorwärts spielen (Play/Pause, +1 Min, +1 Kerze, 1–300 Min/s; Leertaste und Pfeil rechts). Das Backend rechnet in **M1-Auflösung** (wie Bar Replay bei TradingView bzw. „1-Minuten-OHLC“ im MT5-Tester) und baut höhere Timeframes daraus ohne Blick in die Zukunft. Echte Ticks werden bewusst nicht verwendet (Historie lückenhaft und riesig). Fehlen Daten für den gewählten Zeitraum, kommt eine klare Meldung (HTTP 422) – das Backend bleibt stabil. Indikatoren (inkl. `smc_scaler`) rechnen im Backtest nur auf den bis dahin sichtbaren Kerzen.
+- **Zeichentool** (linke Leiste im Chart): Trendlinie, Strahl, horizontale/vertikale Linie, Box, Fibonacci, Text. Auswählen, verschieben (Ankerpunkte ziehen), Entf löscht, Esc bricht ab. Zeichnungen werden je Symbol gespeichert und sind timeframe-unabhängig.
+- **Darstellung** (🎨): Kerzenfarben, Hintergrund, Gitter, Presets; wird pro Benutzer gespeichert.
+- Aktive Indikatoren stehen als Legende oben links im Chart (ein-/ausblenden, entfernen).
+
 ## Sicherheit
 
 - Backend bindet standardmäßig nur an `127.0.0.1`.
