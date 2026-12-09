@@ -11,6 +11,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Callable, Optional
 
+from app.errors import NotSupported
 from app.models import ConnectionStatus, MarketEvent, SymbolInfo, Tick, Timeframe, Candle
 
 logger = logging.getLogger(__name__)
@@ -57,6 +58,16 @@ class MarketDataProvider(ABC):
     ) -> list[Candle]:
         """Letzte `count` Kerzen aufsteigend sortiert. Mit `before` (Unix-Sekunden UTC)
         nur Kerzen, die davor geöffnet haben. Die letzte Kerze kann laufend sein."""
+
+    async def get_candles_range(
+        self, symbol: str, timeframe: Timeframe, start: int, end: int, limit: int = 50_000
+    ) -> list[Candle]:
+        """Kerzen im Zeitbereich [start, end) (Öffnungszeit, Unix-Sekunden UTC), aufsteigend, höchstens `limit`.
+
+        Grundlage des Backtests (Vorwärtsabruf ab einem Zeitpunkt in der Vergangenheit). Eine leere Liste
+        heißt: In diesem Zeitraum liegen keine Daten vor. Optional: Quellen ohne diese Funktion lassen den
+        Backtest mit einer klaren Fehlermeldung scheitern, der Rest bleibt unberührt."""
+        raise NotSupported("Diese Datenquelle unterstützt keine Kerzenabfrage nach Zeitbereich")
 
     @abstractmethod
     async def get_tick(self, symbol: str) -> Optional[Tick]: ...

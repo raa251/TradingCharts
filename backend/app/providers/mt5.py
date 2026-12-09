@@ -371,6 +371,36 @@ class Mt5Provider(MarketDataProvider):
             raise ProviderError(f"Kerzenabruf fehlgeschlagen für {symbol} {timeframe.value} ({code}: {msg})")
         return self._rates_to_candles(rates, timeframe, offset)
 
+    async def get_candles_range(
+        self, symbol: str, timeframe: Timeframe, start: int, end: int, limit: int = 50_000
+    ) -> list[Candle]:
+        self._require_connected()
+        if end <= start:
+            return []
+        return await self._run(self._candles_range_sync, symbol, timeframe, start, end, limit)
+
+    def _candles_range_sync(self, symbol: str, timeframe: Timeframe, start: int, end: int, limit: int) -> list[Candle]:
+        mt5 = self._mt5
+        self._ensure_symbol_sync(symbol)
+        tf = self._tf(timeframe)
+        offset = self._offset or 0
+        date_from = datetime.fromtimestamp(start + offset, tz=timezone.utc)
+        date_to = datetime.fromtimestamp(end + offset - 1, tz=timezone.utc)  # MT5: Ende ist inklusive
+
+        rates = None
+        for attempt in range(3):
+            rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
+            if rates is not None and len(rates) > 0:
+                break
+            time.sleep(0.25)  # das Terminal lädt fehlende Historie asynchron nach
+        if rates is None:
+            code, msg = mt5.last_error()
+            if code not in (1, 0):  # 1 = "Success": keine Daten, aber kein Fehler
+                raise ProviderError(f"Kerzenabruf fehlgeschlagen für {symbol} {timeframe.value} ({code}: {msg})")
+            return []
+        candles = self._rates_to_candles(rates, timeframe, offset)
+        return [c for c in candles if start <= c.time < end][:limit]
+
     def _rates_to_candles(self, rates: Any, timeframe: Timeframe, offset: int) -> list[Candle]:
         now_server = self._clock() + offset
         candles: list[Candle] = []

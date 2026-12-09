@@ -58,6 +58,7 @@ class FakeProvider(MarketDataProvider):
         self.loop: Optional[asyncio.AbstractEventLoop] = None
         self.candle_calls = 0
         self.requests: list[tuple] = []
+        self.range_calls: list[tuple] = []
         self.delay = 0.0
         self.closed = False
         self.tick: Optional[Tick] = None
@@ -98,6 +99,15 @@ class FakeProvider(MarketDataProvider):
         source = self.tf_candles.get(timeframe, self.candles)
         items = [c for c in source if before is None or c.time < before]
         return items[-count:]
+
+    async def get_candles_range(self, symbol, timeframe, start, end, limit=50_000) -> list[Candle]:
+        self._require()
+        self.range_calls.append((symbol, timeframe, start, end))
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        self._known(symbol)
+        source = self.tf_candles.get(timeframe, self.candles)
+        return [c for c in source if start <= c.time < end][:limit]
 
     async def get_tick(self, symbol: str) -> Optional[Tick]:
         self._require()

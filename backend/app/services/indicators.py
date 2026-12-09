@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Any, Optional
+from typing import Any, Optional, Protocol
 
 from app.errors import ProviderError
 from app.indicators.base import IndicatorContext, IndicatorResult
@@ -16,6 +16,14 @@ from app.services.market import MarketService
 logger = logging.getLogger(__name__)
 
 COMPUTE_TIMEOUT_S = 15.0
+
+
+class CandleSource(Protocol):
+    """Woher die Kerzen kommen: live der MarketService, im Backtest die Replay-Sitzung."""
+
+    async def get_candles(
+        self, symbol: str, timeframe: Timeframe, count: int, before: Optional[int] = None
+    ) -> list[Candle]: ...
 
 
 class IndicatorError(ProviderError):
@@ -45,8 +53,10 @@ class IndicatorService:
         timeframe: Timeframe,
         count: int,
         params: Optional[dict[str, Any]] = None,
+        source: Optional[CandleSource] = None,
     ) -> IndicatorContext:
-        """Parameter prüfen und alle benötigten Kerzen parallel laden."""
+        """Parameter prüfen und alle benötigten Kerzen parallel laden (Standard: Live-Daten, sonst `source`)."""
+        candle_source: CandleSource = source or self.market
         try:
             indicator = self.registry.get(indicator_id)
         except KeyError as exc:
@@ -58,7 +68,7 @@ class IndicatorService:
             raise InvalidIndicatorParams(str(exc)) from None
 
         wanted = [(timeframe, count)] + [(tf, htf_count_needed(count, timeframe, tf)) for tf in extra]
-        results = await asyncio.gather(*(self.market.get_candles(symbol, tf, n) for tf, n in wanted))
+        results = await asyncio.gather(*(candle_source.get_candles(symbol, tf, n) for tf, n in wanted))
         by_tf: dict[Timeframe, list[Candle]] = {tf: candles for (tf, _), candles in zip(wanted, results)}
         return IndicatorContext(
             symbol=symbol,
@@ -75,8 +85,9 @@ class IndicatorService:
         timeframe: Timeframe,
         count: int,
         params: Optional[dict[str, Any]] = None,
+        source: Optional[CandleSource] = None,
     ) -> IndicatorResult:
-        ctx = await self.fetch(indicator_id, symbol, timeframe, count, params)
+        ctx = await self.fetch(indicator_id, symbol, timeframe, count, params, source)
         return await self.run(indicator_id, ctx)
 
     async def run(self, indicator_id: str, ctx: IndicatorContext) -> IndicatorResult:

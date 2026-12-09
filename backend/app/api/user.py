@@ -18,8 +18,14 @@ router = APIRouter(prefix="/api")
 
 MAX_FAVORITES = 200
 MAX_SETTING_BYTES = 20_000
-# Nur bekannte Schlüssel: verhindert, dass der Client beliebige Daten ablegt.
-SETTING_KEYS = {"indicators", "view"}
+# Nur bekannte Schlüssel (mit eigener Größengrenze): verhindert, dass der Client beliebige Daten ablegt.
+SETTING_LIMITS: dict[str, int] = {
+    "indicators": MAX_SETTING_BYTES,
+    "view": MAX_SETTING_BYTES,
+    "chartTheme": 2_000,  # Farben und Gitter des Charts
+    "drawings": 300_000,  # Zeichnungen (Linien, Boxen, ...) aller Symbole
+}
+SETTING_KEYS = set(SETTING_LIMITS)
 
 
 def _favorites(db: Session, user: AuthUser) -> list[str]:
@@ -100,7 +106,7 @@ def put_setting(
 ) -> dict[str, Any]:
     if key not in SETTING_KEYS:
         raise HTTPException(status_code=404, detail={"error": "unknown_setting", "message": f"Unbekannte Einstellung '{key}'"})
-    if len(json.dumps(body.value)) > MAX_SETTING_BYTES:
+    if len(json.dumps(body.value)) > SETTING_LIMITS[key]:
         raise HTTPException(status_code=413, detail={"error": "too_large", "message": "Einstellung zu groß"})
     row = db.get(UserSetting, (user.id, key))
     if row is None:

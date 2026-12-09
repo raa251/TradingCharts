@@ -99,6 +99,13 @@ class FakeMt5:
         end = len(bars) - pos
         return bars[max(0, end - count) : end]
 
+    def copy_rates_range(self, symbol: str, tf: int, date_from, date_to):
+        bars = self.bars.get((symbol, tf))
+        if bars is None:
+            return None
+        lo, hi = int(date_from.timestamp()), int(date_to.timestamp())
+        return [b for b in bars if lo <= b["time"] <= hi]
+
     def copy_rates_from(self, symbol: str, tf: int, date_from, count: int):
         bars = self.bars.get((symbol, tf))
         if bars is None:

@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from app import __version__
 from app import auth
 from app.api import alerts as alerts_api
+from app.api import replay as replay_api
 from app.api import rest, user, ws
 from app.db import Database
 from app.config import Settings, get_settings
@@ -21,6 +22,7 @@ from app.providers import MarketDataProvider, create_provider
 from app.services.alerts import AlertEngine
 from app.services.indicators import IndicatorService
 from app.services.market import MarketService
+from app.services.replay import ReplayService
 from app.services.push import PushSender, PushService, SendResult, VapidKeys, WebPushSender
 
 logger = logging.getLogger("app")
@@ -58,6 +60,7 @@ def create_app(
         market = MarketService(provider or create_provider(settings))
         app.state.market = market
         app.state.indicator_service = IndicatorService(market, app.state.indicators)
+        app.state.replay = ReplayService(lambda: market.provider)
         app.state.push = build_push()
         app.state.alerts = None
         await market.start()  # wirft nicht, wenn MT5 fehlt; Wiederverbindung läuft im Hintergrund
@@ -69,6 +72,7 @@ def create_app(
             yield
         finally:
             logger.info("Beende Backend …")
+            app.state.replay.close_all()
             if app.state.alerts is not None:
                 await app.state.alerts.stop()
             await market.stop()
@@ -111,5 +115,6 @@ def create_app(
     app.include_router(rest.protected)
     app.include_router(user.router)
     app.include_router(alerts_api.router)
+    app.include_router(replay_api.router)
     app.include_router(ws.router)
     return app

@@ -18,3 +18,32 @@ class ProviderUnavailable(ProviderError):
 class SymbolNotFound(ProviderError):
     code = "symbol_not_found"
     http_status = 404
+
+
+class NotSupported(ProviderError):
+    """Die Datenquelle kann diese Abfrage nicht beantworten."""
+
+    code = "not_supported"
+    http_status = 501
+
+
+class ReplayError(ProviderError):
+    """Basis der Backtest-Fehler. Sie sind erwartbare Eingabe-/Datenprobleme, keine Serverfehler."""
+
+    code = "replay_error"
+    http_status = 422
+
+
+class ReplayNotFound(ReplayError):
+    code = "replay_not_found"
+    http_status = 404
+
+
+class InvalidReplayStart(ReplayError):
+    code = "invalid_start"
+
+
+class NoReplayData(ReplayError):
+    """Für den gewählten Zeitraum liegen keine (ausreichenden) Kursdaten im Terminal vor."""
+
+    code = "no_data"

@@ -166,6 +166,25 @@ async def test_candles_before_pages_backwards(fake):
         await p.close()
 
 
+async def test_candles_range_is_utc_half_open_and_handles_gaps(fake):
+    p = make_provider(fake)
+    await p.connect()
+    try:
+        await wait_for(lambda: p.status().state == ConnectionState.CONNECTED)
+        every = await p.get_candles("EURUSD", Timeframe.M1, 10)
+        start, end = every[2].time, every[6].time
+        got = await p.get_candles_range("EURUSD", Timeframe.M1, start, end)
+        assert [c.time for c in got] == [c.time for c in every[2:6]]  # [start, end): Ende exklusiv, Zeiten in UTC
+        assert await p.get_candles_range("EURUSD", Timeframe.M1, start, start + 1) == [every[2]]
+        assert await p.get_candles_range("EURUSD", Timeframe.M1, end, start) == []  # umgekehrter Bereich
+        assert await p.get_candles_range("EURUSD", Timeframe.M1, 1_000_000_000, 1_000_100_000) == []  # keine Daten
+        assert len(await p.get_candles_range("EURUSD", Timeframe.M1, start, end, limit=2)) == 2
+        with pytest.raises(SymbolNotFound):
+            await p.get_candles_range("NOPE", Timeframe.M1, start, end)
+    finally:
+        await p.close()
+
+
 async def test_unknown_symbol_and_hidden_symbol_selection(fake):
     p = make_provider(fake)
     await p.connect()

@@ -87,6 +87,14 @@ def test_settings_roundtrip_allowlist_and_limits(a):
     assert a.put("/api/settings/view", json={"value": "x" * 30_000}).status_code == 413
 
 
+def test_chart_theme_and_drawings_settings_are_allowed_with_own_limits(a):
+    theme = {"upColor": "#26a69a", "gridVisible": False}
+    assert a.put("/api/settings/chartTheme", json={"value": theme}).status_code == 200
+    assert a.get("/api/settings").json()["chartTheme"] == theme
+    assert a.put("/api/settings/chartTheme", json={"value": "x" * 3_000}).status_code == 413  # Theme ist klein begrenzt
+    assert a.put("/api/settings/drawings", json={"value": {"EURUSD": ["x" * 100] * 100}}).status_code == 200
+
+
 def test_settings_are_per_user(db, a):
     a.put("/api/settings/view", json={"value": {"symbol": "EURUSD"}})
     b = client_for(db, "b")
