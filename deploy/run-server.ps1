@@ -16,6 +16,13 @@ if (-not (Test-Path (Join-Path $backend ".env"))) { Copy-Item (Join-Path $backen
 if (-not (Test-Path (Join-Path $frontend "node_modules"))) { Push-Location $frontend; npm install; Pop-Location }
 if (-not (Test-Path (Join-Path $frontend ".next\BUILD_ID"))) { Push-Location $frontend; npm run build; Pop-Location }
 
+# Alte Instanzen auf den Ports 3000/8000 beenden (sonst startet der neue Prozess nicht: EADDRINUSE)
+foreach ($port in 3000, 8000) {
+    Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { Stop-Process -Id $_.OwningProcess -Force -ErrorAction SilentlyContinue }
+}
+Start-Sleep -Seconds 1
+
 Start-Process -WindowStyle Hidden -WorkingDirectory $backend -FilePath (Join-Path $backend ".venv\Scripts\python.exe") `
     -ArgumentList "-m", "app" -RedirectStandardOutput (Join-Path $logs "backend.log") -RedirectStandardError (Join-Path $logs "backend.err.log")
 Start-Process -WindowStyle Hidden -WorkingDirectory $frontend -FilePath "npm.cmd" `
