@@ -15,6 +15,8 @@ import { ApiError, api } from "@/lib/api";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
+import type { Drawing, DrawingType } from "@/lib/drawings";
+import { DrawingsLayer, type DrawingsCallbacks } from "@/lib/drawingsLayer";
 import type { Candle, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
 
 /** Ein im Chart darzustellender Indikator (Ergebnis kann noch fehlen, solange berechnet wird). */
@@ -48,12 +50,19 @@ interface Props {
   theme: ChartTheme;
   /** Backtest-Sitzung: Kerzen kommen dann vom Replay statt live (endet am Replay-Zeitpunkt) */
   replayId?: string | null;
+  /** Zeichnungen dieses Symbols und Zeichenwerkzeug */
+  drawings: Drawing[];
+  drawTool: DrawingType | null;
+  selectedDrawingId: string | null;
+  drawStyle: { color: string; width: number };
+  drawingCallbacks: DrawingsCallbacks;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
   ref?: Ref<ChartHandle>;
 }
 
+const TF_SECONDS: Record<Timeframe, number> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
 const INITIAL_CANDLES = 1500;
 const PAGE_CANDLES = 1000;
 const MAX_CANDLES = 50_000;
@@ -98,11 +107,12 @@ const seriesOptions = (t: ChartTheme) => ({
   wickDownColor: t.wickDownColor,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, drawingCallbacks, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const layersRef = useRef<IndicatorLayers | null>(null);
+  const drawRef = useRef<DrawingsLayer | null>(null);
 
   const candlesRef = useRef<Candle[]>([]);
   const pendingRef = useRef<Candle[]>([]);
@@ -118,6 +128,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   current.current = { symbol, timeframe };
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const drawCbRef = useRef(drawingCallbacks);
+  drawCbRef.current = drawingCallbacks;
   const replayRef = useRef(replayId);
   replayRef.current = replayId;
 
@@ -199,6 +211,14 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     chartRef.current = chart;
     seriesRef.current = series;
     layersRef.current = new IndicatorLayers(chart, series, () => candlesRef.current.map((c) => c.time));
+    drawRef.current = new DrawingsLayer(
+      chart,
+      series,
+      container,
+      () => candlesRef.current.map((c) => c.time),
+      () => TF_SECONDS[current.current.timeframe],
+      drawCbRef.current,
+    );
 
     chart.subscribeCrosshairMove((param) => {
       const data = param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined;
@@ -220,6 +240,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     });
 
     return () => {
+      drawRef.current?.dispose();
+      drawRef.current = null;
       layersRef.current?.dispose();
       layersRef.current = null;
       chart.remove();
@@ -236,6 +258,15 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     chartRef.current?.applyOptions(chartOptions(theme));
     seriesRef.current?.applyOptions(seriesOptions(theme));
   }, [theme]);
+
+  // Zeichnungen und Werkzeug an die Zeichen-Ebene weitergeben
+  useEffect(() => {
+    drawRef.current?.setCallbacks(drawingCallbacks);
+  }, [drawingCallbacks]);
+  useEffect(() => drawRef.current?.setDrawings(drawings), [drawings]);
+  useEffect(() => drawRef.current?.setTool(drawTool), [drawTool]);
+  useEffect(() => drawRef.current?.setSelected(selectedDrawingId), [selectedDrawingId]);
+  useEffect(() => drawRef.current?.setStyle(drawStyle.color, drawStyle.width), [drawStyle]);
 
   // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
   useEffect(() => {

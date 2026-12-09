@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chart, type ChartHandle, type LoadState } from "@/components/Chart";
 import { OhlcLegend } from "@/components/OhlcLegend";
 import { PriceBox } from "@/components/PriceBox";
@@ -10,15 +10,18 @@ import { TimeframeBar } from "@/components/TimeframeBar";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
 import { ChartSettings } from "@/components/ChartSettings";
+import { DrawingToolbar } from "@/components/DrawingToolbar";
 import { ReplayBar } from "@/components/ReplayBar";
 import { ReplayPanel } from "@/components/ReplayPanel";
 import { IndicatorLegend } from "@/components/IndicatorLegend";
 import { useChartTheme } from "@/hooks/useChartTheme";
+import { useDrawings } from "@/hooks/useDrawings";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useIndicators } from "@/hooks/useIndicators";
 import { useMarketStream } from "@/hooks/useMarketStream";
 import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
+import { DEFAULT_DRAW_COLOR, type Drawing, type DrawingType } from "@/lib/drawings";
 import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
 
 type PanelName = "indicators" | "alerts" | "appearance" | "backtest";
@@ -53,6 +56,40 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const chartRef = useRef<ChartHandle>(null);
   const { favorites, toggle: toggleFavorite } = useFavorites();
   const { theme, setTheme, reset: resetTheme } = useChartTheme();
+
+  const dr = useDrawings(symbol);
+  const [drawTool, setDrawTool] = useState<DrawingType | null>(null);
+  const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
+  const [drawStyle, setDrawStyle] = useState({ color: DEFAULT_DRAW_COLOR, width: 2 });
+  const { add: addDrawing, replaceAll: replaceDrawings, remove: removeDrawing } = dr;
+  const drawingCallbacks = useMemo(
+    () => ({
+      onCreate: (d: Drawing) => {
+        addDrawing(d);
+        setSelectedDrawing(d.id);
+      },
+      onChange: (list: Drawing[]) => replaceDrawings(list),
+      onSelect: setSelectedDrawing,
+      onToolDone: () => setDrawTool(null),
+      onDelete: (id: string) => {
+        removeDrawing(id);
+        setSelectedDrawing(null);
+      },
+      askText: () => window.prompt("Text:"),
+    }),
+    [addDrawing, replaceDrawings, removeDrawing],
+  );
+  useEffect(() => {
+    setSelectedDrawing(null);
+    setDrawTool(null);
+  }, [symbol]);
+  const pickColor = useCallback(
+    (color: string) => {
+      setDrawStyle((s) => ({ ...s, color }));
+      if (selectedDrawing) replaceDrawings(dr.drawings.map((d) => (d.id === selectedDrawing ? { ...d, color } : d)));
+    },
+    [selectedDrawing, replaceDrawings, dr.drawings],
+  );
 
   const replay = useReplay({
     timeframe,
@@ -279,7 +316,31 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           indicators={ind.renderItems}
           theme={theme}
           replayId={replayId}
+          drawings={dr.drawings}
+          drawTool={drawTool}
+          selectedDrawingId={selectedDrawing}
+          drawStyle={drawStyle}
+          drawingCallbacks={drawingCallbacks}
         />
+        {symbol && (
+          <DrawingToolbar
+            tool={drawTool}
+            color={drawStyle.color}
+            width={drawStyle.width}
+            hasSelection={selectedDrawing !== null}
+            count={dr.drawings.length}
+            onTool={setDrawTool}
+            onColor={pickColor}
+            onWidth={(width) => setDrawStyle((s) => ({ ...s, width }))}
+            onDeleteSelected={() => {
+              if (selectedDrawing) drawingCallbacks.onDelete(selectedDrawing);
+            }}
+            onClear={() => {
+              dr.clear();
+              setSelectedDrawing(null);
+            }}
+          />
+        )}
         <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits}>
           <IndicatorLegend
             items={ind.renderItems}
