@@ -92,6 +92,9 @@ def test_chart_theme_and_drawings_settings_are_allowed_with_own_limits(a):
     assert a.put("/api/settings/chartTheme", json={"value": theme}).status_code == 200
     assert a.get("/api/settings").json()["chartTheme"] == theme
     assert a.put("/api/settings/chartTheme", json={"value": "x" * 3_000}).status_code == 413  # Theme ist klein begrenzt
+    acct = {"balance": 5000, "riskPct": 0.5, "currency": "EUR"}
+    assert a.put("/api/settings/riskAccount", json={"value": acct}).status_code == 200
+    assert a.get("/api/settings").json()["riskAccount"] == acct
     assert a.put("/api/settings/drawings", json={"value": {"EURUSD": ["x" * 100] * 100}}).status_code == 200
 
 

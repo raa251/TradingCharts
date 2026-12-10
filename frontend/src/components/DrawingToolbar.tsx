@@ -2,7 +2,7 @@
 
 import { DRAWING_TYPES, TOOL_LABELS, type DrawingType } from "@/lib/drawings";
 
-const ICONS: Record<DrawingType, string> = { trend: "╱", ray: "↗", hline: "─", vline: "│", rect: "▭", fib: "☰", text: "T" };
+const ICONS: Record<DrawingType, string> = { trend: "╱", ray: "↗", hline: "─", vline: "│", rect: "▭", fib: "☰", text: "T", long: "⬈$", short: "⬊$" };
 
 interface Props {
   tool: DrawingType | null;

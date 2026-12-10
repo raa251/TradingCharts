@@ -71,6 +71,14 @@ describe("Bereinigung", () => {
     expect(d.color).toBe("#2962ff");
     expect(d.width).toBe(2);
   });
+  it("Positionen brauchen genau drei Punkte", () => {
+    const pts = [{ time: 1, price: 1.1 }, { time: 5, price: 1.104 }, { time: 5, price: 1.098 }];
+    const list = sanitizeDrawings([
+      { id: "p", type: "long", points: pts },
+      { id: "q", type: "short", points: pts.slice(0, 2) },
+    ]);
+    expect(list.map((d) => d.id)).toEqual(["p"]);
+  });
   it("Text bleibt begrenzt", () => {
     const [d] = sanitizeDrawings([{ id: "t", type: "text", points: [{ time: 1, price: 1 }], text: "x".repeat(500) }]);
     expect(d.text?.length).toBe(200);

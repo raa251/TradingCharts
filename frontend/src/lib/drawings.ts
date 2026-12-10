@@ -1,7 +1,7 @@
 // Reine Logik des Zeichentools (ohne Chart-Abhängigkeit, daher testbar).
 // Zeichnungen speichern absolute Zeit (UTC-Sekunden) + Preis und sind damit unabhängig vom Timeframe.
 
-export type DrawingType = "trend" | "ray" | "hline" | "vline" | "rect" | "fib" | "text";
+export type DrawingType = "trend" | "ray" | "hline" | "vline" | "rect" | "fib" | "text" | "long" | "short";
 
 export interface DrawPoint {
   time: number;
@@ -17,7 +17,10 @@ export interface Drawing {
   text?: string;
 }
 
-export const DRAWING_TYPES: DrawingType[] = ["trend", "ray", "hline", "vline", "rect", "fib", "text"];
+export const DRAWING_TYPES: DrawingType[] = ["trend", "ray", "hline", "vline", "rect", "fib", "text", "long", "short"];
+
+/** Positionszeichnung: points = [Einstieg, Ziel (TP), Stopp (SL)]; TP und SL teilen die rechte Zeit. */
+export const isPosition = (t: DrawingType): boolean => t === "long" || t === "short";
 
 export const TOOL_LABELS: Record<DrawingType, string> = {
   trend: "Trendlinie",
@@ -27,6 +30,8 @@ export const TOOL_LABELS: Record<DrawingType, string> = {
   rect: "Box",
   fib: "Fibonacci-Retracement",
   text: "Text",
+  long: "Long-Position",
+  short: "Short-Position",
 };
 
 export const POINTS_NEEDED: Record<DrawingType, number> = {
@@ -37,6 +42,8 @@ export const POINTS_NEEDED: Record<DrawingType, number> = {
   rect: 2,
   fib: 2,
   text: 1,
+  long: 3,
+  short: 3,
 };
 
 export const FIB_RATIOS = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1] as const;

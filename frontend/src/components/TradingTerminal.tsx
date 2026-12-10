@@ -11,6 +11,7 @@ import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
 import { ChartSettings } from "@/components/ChartSettings";
 import { DrawingToolbar } from "@/components/DrawingToolbar";
+import { PositionDialog } from "@/components/PositionDialog";
 import { ReplayBar } from "@/components/ReplayBar";
 import { ReplayPanel } from "@/components/ReplayPanel";
 import { IndicatorLegend } from "@/components/IndicatorLegend";
@@ -19,8 +20,10 @@ import { useDrawings } from "@/hooks/useDrawings";
 import { useFavorites } from "@/hooks/useFavorites";
 import { useIndicators } from "@/hooks/useIndicators";
 import { useMarketStream } from "@/hooks/useMarketStream";
+import { useRiskAccount } from "@/hooks/useRiskAccount";
 import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
+import type { ContractInfo } from "@/lib/risk";
 import { DEFAULT_DRAW_COLOR, type Drawing, type DrawingType } from "@/lib/drawings";
 import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
 
@@ -46,6 +49,9 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
   const [restored, setRestored] = useState(false);
   const [digits, setDigits] = useState(5);
+  const [contractInfo, setContractInfo] = useState<ContractInfo | null>(null);
+  const { account, setAccount } = useRiskAccount();
+  const [positionDialog, setPositionDialog] = useState<string | null>(null);
   const [tick, setTick] = useState<Tick | null>(null);
   const [hovered, setHovered] = useState<OhlcBar | null>(null);
   const [lastCandle, setLastCandle] = useState<Candle | null>(null);
@@ -58,6 +64,7 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const { theme, setTheme, reset: resetTheme } = useChartTheme();
 
   const dr = useDrawings(symbol);
+  const contract: ContractInfo = useMemo(() => contractInfo ?? { digits }, [contractInfo, digits]);
   const [drawTool, setDrawTool] = useState<DrawingType | null>(null);
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [drawToolsVisible, setDrawToolsVisible] = useState(true);
@@ -94,12 +101,15 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
         setSelectedDrawing(null);
       },
       askText: () => window.prompt("Text:"),
+      onActivate: (id: string) => setPositionDialog(id),
     }),
     [addDrawing, replaceDrawings, removeDrawing],
   );
   useEffect(() => {
     setSelectedDrawing(null);
     setDrawTool(null);
+    setPositionDialog(null);
+    setContractInfo(null);
   }, [symbol]);
   const pickColor = useCallback(
     (color: string) => {
@@ -206,7 +216,10 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
       .symbols({ search: symbol, limit: 20 }, controller.signal)
       .then((list) => {
         const info = list.find((s) => s.name === symbol);
-        if (info) setDigits(info.digits);
+        if (info) {
+          setDigits(info.digits);
+          setContractInfo(info);
+        }
       })
       .catch(() => {});
     return () => controller.abort();
@@ -338,6 +351,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           drawTool={drawTool}
           selectedDrawingId={selectedDrawing}
           drawStyle={drawStyle}
+          contract={contract}
+          account={account}
           drawingCallbacks={drawingCallbacks}
         />
         {symbol && (
@@ -370,6 +385,19 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
             onOpenPanel={() => setPanel("indicators")}
           />
         </OhlcLegend>
+        {positionDialog && dr.drawings.find((d) => d.id === positionDialog) && (
+          <PositionDialog
+            drawing={dr.drawings.find((d) => d.id === positionDialog)!}
+            account={account}
+            contract={contract}
+            onSave={setAccount}
+            onDelete={() => {
+              drawingCallbacks.onDelete(positionDialog);
+              setPositionDialog(null);
+            }}
+            onClose={() => setPositionDialog(null)}
+          />
+        )}
         {replay.state && (
           <ReplayBar
             state={replay.state}

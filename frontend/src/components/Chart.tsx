@@ -16,6 +16,7 @@ import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
 import type { Drawing, DrawingType } from "@/lib/drawings";
+import type { Account, ContractInfo } from "@/lib/risk";
 import { DrawingsLayer, type DrawingsCallbacks } from "@/lib/drawingsLayer";
 import type { Candle, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
 
@@ -55,6 +56,9 @@ interface Props {
   drawTool: DrawingType | null;
   selectedDrawingId: string | null;
   drawStyle: { color: string; width: number };
+  /** Kontraktdaten + Konto für die Gewinn-/Verlustanzeige der Positionszeichnungen */
+  contract: ContractInfo;
+  account: Account;
   drawingCallbacks: DrawingsCallbacks;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
@@ -107,7 +111,7 @@ const seriesOptions = (t: ChartTheme) => ({
   wickDownColor: t.wickDownColor,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, drawingCallbacks, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, contract, account, drawingCallbacks, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -266,6 +270,7 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   useEffect(() => drawRef.current?.setDrawings(drawings), [drawings]);
   useEffect(() => drawRef.current?.setTool(drawTool), [drawTool]);
   useEffect(() => drawRef.current?.setSelected(selectedDrawingId), [selectedDrawingId]);
+  useEffect(() => drawRef.current?.setContext(contract, account), [contract, account]);
   useEffect(() => drawRef.current?.setStyle(drawStyle.color, drawStyle.width), [drawStyle]);
 
   // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
