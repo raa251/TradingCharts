@@ -30,6 +30,7 @@ export function useReplay({ timeframe, onCandles }: Options) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tradesInfo, setTradesInfo] = useState<{ trades: ReplayTrade[]; stats: ReplayStats } | null>(null);
+  const [rewindCount, setRewindCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
   const idRef = useRef<string | null>(null);
@@ -127,6 +128,27 @@ export function useReplay({ timeframe, onCandles }: Options) {
       } else {
         setError(message(e, "Schritt fehlgeschlagen"));
       }
+      return null;
+    } finally {
+      stepping.current = false;
+    }
+  }, []);
+
+  /** Zurückspringen (−1 Min / −1 Kerze); der Chart lädt die Kerzen danach neu (rewindCount). */
+  const rewind = useCallback(async (unit: "m1" | "candle", steps = 1) => {
+    const id = idRef.current;
+    if (!id || stepping.current) return null;
+    stepping.current = true;
+    setPlaying(false);
+    setError(null);
+    try {
+      const res = await api.rewindReplay(id, { steps, unit, timeframe: timeframeRef.current });
+      if (idRef.current !== id) return null;
+      setState(res.state);
+      setRewindCount((n) => n + 1);
+      return res;
+    } catch (e) {
+      setError(message(e, "Zurückspringen fehlgeschlagen"));
       return null;
     } finally {
       stepping.current = false;
@@ -242,6 +264,8 @@ export function useReplay({ timeframe, onCandles }: Options) {
     start,
     stop,
     step,
+    rewind,
+    rewindCount,
     openPosition,
     modifyPosition,
     closePosition,

@@ -126,6 +126,7 @@ class ReplaySession:
         self.requested_start = requested_start
         self.m1 = m1
         self.pos = pos  # Anzahl sichtbarer M1-Kerzen
+        self.min_pos = pos  # nicht vor den Startpunkt zurückspringen
         self.start_time = m1[pos - 1].time
         self.notice = notice
         self.clock = clock
@@ -307,6 +308,31 @@ class ReplaySession:
 
     def close_position(self, pid: str) -> Trade:
         return self.trader.close(pid, self.price, self.now_time, "manual")
+
+    async def rewind(self, steps: int, unit: str, timeframe: Timeframe) -> StepResult:
+        """Replay zurücksetzen: `steps` M1-Kerzen oder (unit="candle") zum Beginn der aktuellen/vorigen Kerze von `timeframe`.
+
+        Nicht möglich vor den Startpunkt und nicht vor den letzten Handelsvorgang (Einstieg/Ausstieg), weil sonst
+        bereits ausgeführte Trades ungültig würden. Die Kerzen werden aus M1 neu aufgebaut (Client lädt sie neu).
+        """
+        async with self.lock:
+            self.last_used = self.clock()
+            self._closed = []
+            if unit == "candle":
+                target_now = bucket_start(self.now_time - 1, timeframe, self.offset)
+                target_pos = bisect.bisect_left([b.time for b in self.m1[: self.pos]], target_now)
+            else:
+                target_pos = self.pos - min(steps, MAX_STEP_BARS)
+            target_pos = max(target_pos, self.min_pos)
+            if target_pos >= self.pos:
+                raise InvalidOrder("Weiter zurück geht es nicht – das ist der Startpunkt des Backtests")
+            new_now = self.m1[target_pos - 1].time + M1.seconds
+            if new_now < self.trader.last_event_time():
+                raise InvalidOrder("Zurückspringen vor den letzten Trade (Einstieg/Ausstieg) ist nicht möglich")
+            advanced = target_pos - self.pos
+            self.pos = target_pos
+            self._agg = {}  # wird beim nächsten Abruf aus M1 neu aufgebaut
+            return StepResult(state=self.state(), advanced=advanced, candles=[], closed=[])
 
     async def step(self, steps: int, unit: str, timeframe: Timeframe) -> StepResult:
         """Replay vorwärts bewegen: `steps` M1-Kerzen oder (unit="candle") bis zum Ende der nächsten Kerze von `timeframe`."""

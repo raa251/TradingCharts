@@ -435,7 +435,7 @@ export function TradingTerminal({
             symbol={symbol}
             timeframe={timeframe}
             digits={digits}
-            reloadKey={reloadKey}
+            reloadKey={reloadKey + replay.rewindCount}
             onHover={setHovered}
             onLastCandle={setLastCandle}
             onLoadState={setLoad}
@@ -443,6 +443,7 @@ export function TradingTerminal({
             theme={theme}
             replayId={replayId}
             replayState={replay.state}
+            replayTrades={replay.tradesInfo?.trades}
             onModifyPosition={(pid, field, price) =>
               void replay.modifyPosition(pid, { [field]: price })
             }
@@ -513,6 +514,7 @@ export function TradingTerminal({
               onPlaying={replay.setPlaying}
               onSpeed={replay.setSpeed}
               onStep={(unit) => void replay.step(unit, 1)}
+              onRewind={(unit) => void replay.rewind(unit, 1)}
               onStop={replay.stop}
               onOrder={placeOrder}
               toast={replay.toast}

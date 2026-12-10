@@ -207,6 +207,11 @@ class Trader:
             raise PositionNotFound("Position nicht gefunden (bereits geschlossen?)")
         return entry
 
+    def last_event_time(self) -> int:
+        """Zeitpunkt des letzten Handelsvorgangs (Einstieg oder Ausstieg); 0 ohne Trades."""
+        times = [t.exit_time for t in self.trades] + [o.pos.entry_time for o in self._open.values()]
+        return max(times, default=0)
+
     # -- Replay-Takt ----------------------------------------------------------------------
     def on_bar(self, bar: Candle) -> list[Trade]:
         """Neue M1-Kerze: SL/TP prüfen (Stopp zuerst, Gap -> Eröffnungskurs)."""

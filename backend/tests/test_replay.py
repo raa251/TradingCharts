@@ -441,3 +441,43 @@ def test_api_stop_loss_triggers_during_stepping(client):
             break
     assert hit and hit["id"] == pid and hit["exit_reason"] == "sl"
     assert res["state"]["positions"] == []
+
+
+def test_api_rewind_m1_and_candle(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    start = client.get(f"/api/replay/{rid}").json()
+    client.post(f"/api/replay/{rid}/step", json={"steps": 33, "timeframe": "M5"})
+    mid = client.get(f"/api/replay/{rid}").json()
+    assert mid["cursor_time"] == start["cursor_time"] + 33 * 60
+
+    r = client.post(f"/api/replay/{rid}/rewind", json={"steps": 3, "unit": "m1", "timeframe": "M5"})
+    assert r.status_code == 200 and r.json()["advanced"] == -3
+    assert r.json()["state"]["cursor_time"] == mid["cursor_time"] - 3 * 60
+
+    # M5-Kerze: zum Beginn der laufenden Kerze zurück, dann zur vorigen
+    c1 = client.post(f"/api/replay/{rid}/rewind", json={"unit": "candle", "timeframe": "M5"}).json()["state"]
+    assert c1["now_time"] % 300 == 0
+    c2 = client.post(f"/api/replay/{rid}/rewind", json={"unit": "candle", "timeframe": "M5"}).json()["state"]
+    assert c2["now_time"] == c1["now_time"] - 300
+
+    # Kerzen sind nach dem Zurückspringen konsistent und enthalten nichts aus der "Zukunft"
+    candles = client.get(f"/api/replay/{rid}/candles", params={"timeframe": "M5", "count": 5}).json()["candles"]
+    assert candles[-1]["time"] + 300 <= c2["now_time"] + 300 and all(c["time"] < c2["now_time"] for c in candles)
+
+    # Vorwärts spielen liefert wieder dieselben Werte
+    again = client.post(f"/api/replay/{rid}/step", json={"steps": 1, "timeframe": "M1"}).json()
+    assert again["state"]["cursor_time"] == c2["cursor_time"] + 60
+
+
+def test_api_rewind_stops_at_start_and_at_last_trade(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    r = client.post(f"/api/replay/{rid}/rewind", json={"steps": 1, "timeframe": "M1"})
+    assert r.status_code == 422 and r.json()["error"] == "invalid_order"  # nicht vor den Startpunkt
+
+    client.post(f"/api/replay/{rid}/step", json={"steps": 10, "timeframe": "M1"})
+    client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})
+    client.post(f"/api/replay/{rid}/step", json={"steps": 10, "timeframe": "M1"})
+    ok = client.post(f"/api/replay/{rid}/rewind", json={"steps": 10, "timeframe": "M1"})
+    assert ok.status_code == 200  # bis genau zum Einstieg ist erlaubt
+    blocked = client.post(f"/api/replay/{rid}/rewind", json={"steps": 1, "timeframe": "M1"})
+    assert blocked.status_code == 422 and "Trade" in blocked.json()["message"]

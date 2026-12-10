@@ -97,6 +97,14 @@ async def step_replay(
     return await session.step(body.steps, body.unit, body.timeframe)
 
 
+@router.post("/{replay_id}/rewind", response_model=StepResult)
+async def rewind_replay(
+    replay_id: str, body: StepRequest, request: Request, user: AuthUser = Depends(require_user)
+) -> StepResult:
+    session = _service(request).get(user.id, replay_id)
+    return await session.rewind(body.steps, body.unit, body.timeframe)
+
+
 @router.get("/{replay_id}/candles", response_model=CandlesResponse)
 async def replay_candles(
     replay_id: str,

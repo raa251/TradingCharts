@@ -1,6 +1,7 @@
 import type { IChartApi, IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, Time } from "lightweight-charts";
 import { withAlpha } from "./indicatorRender";
-import type { ReplayPosition } from "./types";
+import { timeToLogical } from "./drawings";
+import type { ReplayPosition, ReplayTrade } from "./types";
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
@@ -31,6 +32,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
   private valuePerUnitLot = 100_000;
   private digits = 5;
   private pipSize = 0.0001;
+  private trades: ReplayTrade[] = [];
   private drag: Drag | null = null;
   private dragPrice: number | null = null;
 
@@ -39,6 +41,8 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
     private readonly series: ISeriesApi<"Candlestick", Time>,
     private readonly container: HTMLElement,
     private cb: TradeLinesCallbacks,
+    private readonly getBars: () => readonly number[] = () => [],
+    private readonly getStep: () => number = () => 60,
   ) {
     series.attachPrimitive(this);
     container.addEventListener("pointerdown", this.onPointerDown, true);
@@ -73,6 +77,12 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
       this.drag = null; // Position wurde inzwischen geschlossen
       this.dragPrice = null;
     }
+    this.requestUpdate?.();
+  }
+
+  /** Abgeschlossene Trades für die Einstiegs-/Ausstiegsmarkierungen (wie im MT5-Chart). */
+  setTrades(list: ReplayTrade[]): void {
+    this.trades = list.slice(-500);
     this.requestUpdate?.();
   }
 
@@ -165,13 +175,72 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
 
   // ---- Rendern --------------------------------------------------------------------------------
 
+  private xOf(time: number): number | null {
+    // Zeit-1 s: ein Einstieg exakt zum Kerzenbeginn gehört noch zur vorherigen (abgeschlossenen) Kerze
+    const logical = timeToLogical(time - 1, this.getBars(), this.getStep());
+    if (logical === null) return null;
+    return this.chart.timeScale().logicalToCoordinate(Math.floor(logical) as never);
+  }
+
+  private drawTrades(ctx: CanvasRenderingContext2D, hr: number, vr: number): void {
+    const marks: { entryTime: number; entry: number; exitTime: number | null; exit: number | null; side: "long" | "short"; pnl: number | null }[] = [
+      ...this.trades.map((t) => ({ entryTime: t.entry_time, entry: t.entry_price, exitTime: t.exit_time, exit: t.exit_price, side: t.side, pnl: t.pnl })),
+      ...this.positions.map((p) => ({ entryTime: p.entry_time, entry: p.entry_price, exitTime: null, exit: null, side: p.side, pnl: null })),
+    ];
+    const size = 6 * hr;
+    for (const m of marks) {
+      const x1 = this.xOf(m.entryTime);
+      const y1 = this.series.priceToCoordinate(m.entry);
+      if (x1 === null || y1 === null) continue;
+      const x2 = m.exitTime !== null ? this.xOf(m.exitTime) : null;
+      const y2 = m.exit !== null ? this.series.priceToCoordinate(m.exit) : null;
+      if (x2 !== null && y2 !== null) {
+        ctx.strokeStyle = "#5c9dff";
+        ctx.lineWidth = Math.max(1, Math.round(vr));
+        ctx.setLineDash([3 * hr, 3 * hr]);
+        ctx.beginPath();
+        ctx.moveTo(x1 * hr, y1 * vr);
+        ctx.lineTo(x2 * hr, y2 * vr);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Ausstieg: Kreuz, grün bei Gewinn, rot bei Verlust
+        ctx.strokeStyle = (m.pnl ?? 0) >= 0 ? GREEN : RED;
+        ctx.lineWidth = Math.max(2, Math.round(2 * vr));
+        ctx.beginPath();
+        ctx.moveTo(x2 * hr - size / 1.4, y2 * vr - size / 1.4);
+        ctx.lineTo(x2 * hr + size / 1.4, y2 * vr + size / 1.4);
+        ctx.moveTo(x2 * hr + size / 1.4, y2 * vr - size / 1.4);
+        ctx.lineTo(x2 * hr - size / 1.4, y2 * vr + size / 1.4);
+        ctx.stroke();
+      }
+      // Einstieg: Pfeil (Long blau nach oben unter dem Preis, Short rot nach unten über dem Preis) wie in MT5
+      const up = m.side === "long";
+      const cx = x1 * hr;
+      const tip = y1 * vr;
+      ctx.fillStyle = up ? "#2f7cff" : RED;
+      ctx.beginPath();
+      if (up) {
+        ctx.moveTo(cx, tip);
+        ctx.lineTo(cx - size, tip + size * 1.6);
+        ctx.lineTo(cx + size, tip + size * 1.6);
+      } else {
+        ctx.moveTo(cx, tip);
+        ctx.lineTo(cx - size, tip - size * 1.6);
+        ctx.lineTo(cx + size, tip - size * 1.6);
+      }
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+
   private draw(target: DrawTarget): void {
-    if (this.positions.length === 0) return;
+    if (this.positions.length === 0 && this.trades.length === 0) return;
     target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr, bitmapSize }) => {
       ctx.save();
       ctx.font = `${Math.round(11 * vr)}px system-ui, sans-serif`;
       ctx.textBaseline = "middle";
       const W = bitmapSize.width;
+      this.drawTrades(ctx, hr, vr);
       const money = (v: number) =>
         `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${this.currency}`.trim();
 

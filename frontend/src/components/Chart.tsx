@@ -19,7 +19,7 @@ import type { Drawing, DrawingType } from "@/lib/drawings";
 import { TradeLinesLayer, type TradeLinesCallbacks } from "@/lib/tradeLinesLayer";
 import type { Account, ContractInfo } from "@/lib/risk";
 import { DrawingsLayer, type DrawingsCallbacks } from "@/lib/drawingsLayer";
-import type { Candle, ReplayState, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
+import type { Candle, ReplayState, ReplayTrade, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
 
 /** Ein im Chart darzustellender Indikator (Ergebnis kann noch fehlen, solange berechnet wird). */
 export interface IndicatorRenderItem {
@@ -63,6 +63,7 @@ interface Props {
   drawingCallbacks: DrawingsCallbacks;
   /** Backtest-Zustand: offene Positionen werden mit SL/TP-Linien gezeichnet */
   replayState?: ReplayState | null;
+  replayTrades?: ReplayTrade[];
   onModifyPosition?: TradeLinesCallbacks["onModify"];
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
@@ -115,7 +116,7 @@ const seriesOptions = (t: ChartTheme) => ({
   wickDownColor: t.wickDownColor,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, contract, account, drawingCallbacks, replayState, onModifyPosition, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, contract, account, drawingCallbacks, replayState, replayTrades, onModifyPosition, onHover, onLastCandle, onLoadState, ref }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
@@ -223,9 +224,14 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     seriesRef.current = series;
     layersRef.current = new IndicatorLayers(chart, series, () => candlesRef.current.map((c) => c.time));
     // Handelslinien zuerst anlegen: ihre Ereignisse haben Vorrang vor der Zeichen-Ebene
-    linesRef.current = new TradeLinesLayer(chart, series, container, {
-      onModify: (id, field, price) => modifyRef.current?.(id, field, price),
-    });
+    linesRef.current = new TradeLinesLayer(
+      chart,
+      series,
+      container,
+      { onModify: (id, field, price) => modifyRef.current?.(id, field, price) },
+      () => candlesRef.current.map((c) => c.time),
+      () => TF_SECONDS[current.current.timeframe],
+    );
     drawRef.current = new DrawingsLayer(
       chart,
       series,
@@ -284,6 +290,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
       pipSize: replayState?.pip_size ?? 0.0001,
     });
   }, [replayState]);
+
+  useEffect(() => linesRef.current?.setTrades(replayTrades ?? []), [replayTrades]);
 
   // Zeichnungen und Werkzeug an die Zeichen-Ebene weitergeben
   useEffect(() => {

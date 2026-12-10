@@ -156,6 +156,8 @@ export const api = {
   replayState: (id: string, signal?: AbortSignal) => request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
   stepReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
     request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, { method: "POST", body }),
+  rewindReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
+    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/rewind`, { method: "POST", body }),
   openPosition: (id: string, body: { side: "long" | "short"; lots: number; sl?: number | null; tp?: number | null }) =>
     request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions`, { method: "POST", body }),
   modifyPosition: (id: string, pid: string, body: { sl?: number | null; tp?: number | null }) =>
