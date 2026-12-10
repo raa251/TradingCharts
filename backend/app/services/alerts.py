@@ -254,7 +254,14 @@ class AlertEngine:
                 name = self.indicators.registry.get(cfg["indicator_id"]).meta.name
                 price = marker.price if marker.price is not None else closed[-1].close
                 label = marker.text or marker.kind
-                await self._fire(alert, f"{alert.symbol} {timeframe.value}: {label} ({name}) @ {price:g}", timeframe.value)
+                # Verlauf: ausführlich; Push: Überschrift "Symbol · Indikator", Text = Ausgabe des Indikators
+                await self._fire(
+                    alert,
+                    f"{alert.symbol} {timeframe.value}: {label} ({name}) @ {price:g}",
+                    timeframe.value,
+                    push_title=f"{alert.symbol} · {name}",
+                    push_body=label,
+                )
 
     # -- Auslösen ------------------------------------------------------------------------
     def _persist_state(self, alert_id: int, state: dict[str, int]) -> None:
@@ -306,7 +313,15 @@ class AlertEngine:
             if row is not None:
                 row.pushed = pushed
 
-    async def _fire(self, alert: AlertSnapshot, message: str, timeframe: Optional[str]) -> bool:
+    async def _fire(
+        self,
+        alert: AlertSnapshot,
+        message: str,
+        timeframe: Optional[str],
+        *,
+        push_title: Optional[str] = None,
+        push_body: Optional[str] = None,
+    ) -> bool:
         now = int(self._clock())
         if not alert.active:
             return False
@@ -323,8 +338,8 @@ class AlertEngine:
             return False
         logger.info("Alarm '%s' ausgelöst: %s", alert.name, message)
         payload = {
-            "title": alert.name,
-            "body": message,
+            "title": push_title or alert.name,
+            "body": push_body or message,
             "url": f"/?symbol={alert.symbol}&tf={timeframe or 'M5'}",
             "tag": f"alert-{alert.id}",
             "alertId": alert.id,

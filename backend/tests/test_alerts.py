@@ -353,6 +353,7 @@ def engine_state(a: TestClient, env: Env, alert_id: int) -> dict[str, int]:
 
 
 def test_indicator_alert_fires_once_on_new_closed_candle_with_signal(env, a):
+    a.post("/api/push/subscribe", json=sub())
     alert = a.post("/api/alerts", json=indicator_alert()).json()
     wait_until(lambda: engine_state(a, env, alert["id"]).get("M1"), message="Basislinie wurde nicht gesetzt")
     assert a.get("/api/alert-events").json() == []  # alte Signale lösen nichts aus
@@ -361,6 +362,11 @@ def test_indicator_alert_fires_once_on_new_closed_candle_with_signal(env, a):
     events = wait_until(lambda: a.get("/api/alert-events").json(), message="Indikator-Alarm wurde nicht ausgelöst")
     assert events[0]["timeframe"] == "M1"
     assert "Flag (Flagger)" in events[0]["message"] and events[0]["message"].startswith("EURUSD M1")
+    # Push: Überschrift = Symbol + Indikatorname, Text = nur die Ausgabe des Indikators
+    wait_until(lambda: env.sender.sent, message="Push wurde nicht gesendet")
+    payload = env.sender.sent[-1][1]
+    assert payload["title"] == "EURUSD · Flagger"
+    assert payload["body"] and "@" not in payload["body"] and "Flagger" not in payload["body"]
 
     # dasselbe Kerzenende noch einmal gemeldet -> kein Doppelalarm
     env.provider.push(candle_event(tf=Timeframe.M1, time=BASE_TIME, close=149.5, closed=True))

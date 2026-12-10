@@ -1,5 +1,6 @@
 "use client";
 
+import { PREFERRED_SYMBOL, pickDefaultSymbol } from "@/lib/defaultSymbol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chart, type ChartHandle, type LoadState } from "@/components/Chart";
 import { OhlcLegend } from "@/components/OhlcLegend";
@@ -204,9 +205,14 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
     const controller = new AbortController();
     (async () => {
       try {
-        let list = await api.symbols({ visibleOnly: true, limit: 200 }, controller.signal);
-        if (list.length === 0) list = await api.symbols({ limit: 200 }, controller.signal);
-        const pick = list.find((s) => s.name === "EURUSD") ?? list[0];
+        // Gold bevorzugt – auch wenn es nicht im Market Watch sichtbar ist, deshalb gezielt suchen
+        const gold = await api.symbols({ search: PREFERRED_SYMBOL, limit: 20 }, controller.signal);
+        let list = gold;
+        if (!pickDefaultSymbol(gold)?.name.toUpperCase().startsWith(PREFERRED_SYMBOL)) {
+          list = await api.symbols({ visibleOnly: true, limit: 200 }, controller.signal);
+          if (list.length === 0) list = await api.symbols({ limit: 200 }, controller.signal);
+        }
+        const pick = pickDefaultSymbol(list, favorites);
         if (pick) {
           setSymbol(pick.name);
           setDigits(pick.digits);
