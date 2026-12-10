@@ -4,7 +4,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
 import { DEFAULT_SPEED, describeClosed, stepPlan } from "@/lib/replay";
 import type { BuiltOrder } from "@/lib/ticket";
-import type { Candle, ReplayStartInput, ReplayState, ReplayStats, ReplayTrade, SavedBacktest, Timeframe } from "@/lib/types";
+import type {
+  Candle,
+  ReplayStartInput,
+  ReplayState,
+  ReplayStats,
+  ReplayTrade,
+  SavedBacktest,
+  Timeframe,
+} from "@/lib/types";
 
 const STORAGE_KEY = "tc-replay-id";
 
@@ -29,7 +37,10 @@ export function useReplay({ timeframe, onCandles }: Options) {
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [tradesInfo, setTradesInfo] = useState<{ trades: ReplayTrade[]; stats: ReplayStats } | null>(null);
+  const [tradesInfo, setTradesInfo] = useState<{
+    trades: ReplayTrade[];
+    stats: ReplayStats;
+  } | null>(null);
   const [rewindCount, setRewindCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -73,19 +84,41 @@ export function useReplay({ timeframe, onCandles }: Options) {
     return () => controller.abort();
   }, []);
 
-  const start = useCallback(async (input: ReplayStartInput): Promise<boolean> => {
+  const start = useCallback(
+    async (input: ReplayStartInput): Promise<boolean> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const previous = idRef.current;
+        const s = await api.createReplay(input);
+        if (previous) api.deleteReplay(previous).catch(() => {});
+        remember(s.id);
+        setPlaying(false);
+        setState(s);
+        return true;
+      } catch (e) {
+        setError(message(e, "Backtest konnte nicht gestartet werden"));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
+
+  const resume = useCallback(async (runId: number): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
       const previous = idRef.current;
-      const s = await api.createReplay(input);
+      const s = await api.resumeBacktest(runId);
       if (previous) api.deleteReplay(previous).catch(() => {});
       remember(s.id);
       setPlaying(false);
       setState(s);
       return true;
     } catch (e) {
-      setError(message(e, "Backtest konnte nicht gestartet werden"));
+      setError(message(e, "Backtest konnte nicht fortgesetzt werden"));
       return false;
     } finally {
       setBusy(false);
@@ -107,14 +140,23 @@ export function useReplay({ timeframe, onCandles }: Options) {
     stepping.current = true;
     const requestedTf = timeframeRef.current;
     try {
-      const res = await api.stepReplay(id, { steps, unit, timeframe: requestedTf });
+      const res = await api.stepReplay(id, {
+        steps,
+        unit,
+        timeframe: requestedTf,
+      });
       if (idRef.current !== id) return null; // inzwischen beendet oder ersetzt
       setState(res.state);
       // Nur übernehmen, wenn der Timeframe inzwischen nicht gewechselt wurde (sonst lädt der Chart neu)
-      if (requestedTf === timeframeRef.current && res.candles.length > 0) onCandlesRef.current(res.candles);
+      if (requestedTf === timeframeRef.current && res.candles.length > 0)
+        onCandlesRef.current(res.candles);
       if (res.state.ended) setPlaying(false);
       if (res.closed.length > 0) {
-        setToast(res.closed.map((t) => describeClosed(t, res.state.currency)).join(" · "));
+        setToast(
+          res.closed
+            .map((t) => describeClosed(t, res.state.currency))
+            .join(" · "),
+        );
         // Stopp/Ziel getroffen: Wiedergabe anhalten, damit man den Trade ansehen kann
         setPlaying(false);
       }
@@ -124,7 +166,9 @@ export function useReplay({ timeframe, onCandles }: Options) {
       if (e instanceof ApiError && e.status === 404) {
         remember(null);
         setState(null);
-        setError("Die Backtest-Sitzung ist abgelaufen (Backend neu gestartet?). Bitte neu starten.");
+        setError(
+          "Die Backtest-Sitzung ist abgelaufen (Backend neu gestartet?). Bitte neu starten.",
+        );
       } else {
         setError(message(e, "Schritt fehlgeschlagen"));
       }
@@ -142,7 +186,11 @@ export function useReplay({ timeframe, onCandles }: Options) {
     setPlaying(false);
     setError(null);
     try {
-      const res = await api.rewindReplay(id, { steps, unit, timeframe: timeframeRef.current });
+      const res = await api.rewindReplay(id, {
+        steps,
+        unit,
+        timeframe: timeframeRef.current,
+      });
       if (idRef.current !== id) return null;
       setState(res.state);
       setRewindCount((n) => n + 1);
@@ -156,7 +204,9 @@ export function useReplay({ timeframe, onCandles }: Options) {
   }, []);
 
   // Trade-Liste und Statistik nachladen, wenn sich die Zahl der Trades oder das Startkapital ändert
-  const tradesKey = state ? `${state.id}|${state.trades_count}|${state.initial_balance}` : "";
+  const tradesKey = state
+    ? `${state.id}|${state.trades_count}|${state.initial_balance}`
+    : "";
   useEffect(() => {
     if (!tradesKey) {
       setTradesInfo(null);
@@ -167,7 +217,8 @@ export function useReplay({ timeframe, onCandles }: Options) {
     api
       .replayTrades(id)
       .then((r) => {
-        if (!controller.signal.aborted) setTradesInfo({ trades: r.trades, stats: r.stats });
+        if (!controller.signal.aborted)
+          setTradesInfo({ trades: r.trades, stats: r.stats });
       })
       .catch(() => {});
     return () => controller.abort();
@@ -192,7 +243,7 @@ export function useReplay({ timeframe, onCandles }: Options) {
 
   /** Führt eine Handelsaktion aus; Fehler (ungültiger Stopp usw.) werden als Text gemeldet. */
   const act = useCallback(
-    async <T,>(fn: (id: string) => Promise<T>): Promise<T | null> => {
+    async <T>(fn: (id: string) => Promise<T>): Promise<T | null> => {
       const id = idRef.current;
       if (!id) return null;
       setError(null);
@@ -209,7 +260,15 @@ export function useReplay({ timeframe, onCandles }: Options) {
   );
 
   const openPosition = useCallback(
-    async (o: BuiltOrder) => (await act((id) => api.openPosition(id, { side: o.side, lots: o.lots, sl: o.sl, tp: o.tp }))) !== null,
+    async (o: BuiltOrder) =>
+      (await act((id) =>
+        api.openPosition(id, {
+          side: o.side,
+          lots: o.lots,
+          sl: o.sl,
+          tp: o.tp,
+        }),
+      )) !== null,
     [act],
   );
   const modifyPosition = useCallback(
@@ -225,9 +284,14 @@ export function useReplay({ timeframe, onCandles }: Options) {
     },
     [act, state?.currency],
   );
-  const setBalance = useCallback(async (n: number) => (await act((id) => api.setReplayAccount(id, n))) !== null, [act]);
+  const setBalance = useCallback(
+    async (n: number) =>
+      (await act((id) => api.setReplayAccount(id, n))) !== null,
+    [act],
+  );
   const save = useCallback(
-    async (name: string): Promise<SavedBacktest | null> => act((id) => api.saveBacktest(id, { name })),
+    async (name: string): Promise<SavedBacktest | null> =>
+      act((id) => api.saveBacktest(id, { name })),
     [act],
   );
 
@@ -262,6 +326,7 @@ export function useReplay({ timeframe, onCandles }: Options) {
     setSpeed,
     setPlaying,
     start,
+    resume,
     stop,
     step,
     rewind,
@@ -277,7 +342,11 @@ export function useReplay({ timeframe, onCandles }: Options) {
 }
 
 /** Wert höchstens alle `ms` Millisekunden weitergeben (z. B. um Indikatoren bei schneller Wiedergabe zu schonen). */
-export function useThrottledValue<T>(value: T, ms: number, enabled: boolean): T {
+export function useThrottledValue<T>(
+  value: T,
+  ms: number,
+  enabled: boolean,
+): T {
   const [throttled, setThrottled] = useState(value);
   const last = useRef(0);
   useEffect(() => {

@@ -89,6 +89,7 @@ class ReplayState(BaseModel):
     trades_count: int = 0
     initial_balance: float = 10_000.0
     currency: str = "USD"
+    run_id: Optional[int] = None  # gespeicherter Backtest, der hier fortgesetzt/aktualisiert wird
     pip_size: float = 0.0001
     digits: int = 5
     value_per_unit_lot: float = 100_000.0  # Geldwert einer Preisänderung von 1,0 bei 1 Lot
@@ -134,6 +135,7 @@ class ReplaySession:
         self.last_used = clock()
         self.exhausted = False
         self.end_reason: Optional[str] = None
+        self.run_id: Optional[int] = None
         self.lock = asyncio.Lock()
         self.trader = Trader(spec or ContractSpec())
         self._closed: list[Trade] = []
@@ -176,6 +178,7 @@ class ReplaySession:
             trades_count=len(self.trader.trades),
             initial_balance=self.trader.initial_balance,
             currency=self.trader.spec.currency,
+            run_id=self.run_id,
             pip_size=self.trader.spec.pip_size,
             digits=self.trader.spec.digits,
             value_per_unit_lot=self.trader.spec.value_per_unit_lot,
@@ -427,14 +430,41 @@ class ReplayService:
             assert start is not None
             session = await self._create_at(user_id, symbol, start)
 
+        self._register(user_id, session)
+        logger.info("Backtest %s gestartet: %s ab %s", session.id, symbol, fmt_utc(session.start_time))
+        return session
+
+    async def resume(
+        self,
+        user_id: int,
+        *,
+        symbol: str,
+        start_time: int,
+        end_time: int,
+        trades: list[Trade],
+        initial_balance: float,
+        run_id: int,
+    ) -> ReplaySession:
+        """Gespeicherten Backtest dort fortsetzen, wo er gespeichert wurde (ohne offene Positionen)."""
+        self._gc()
+        session = await self._create_at(user_id, symbol, end_time - 60)
+        if session.now_time != end_time:
+            raise InvalidReplayStart(
+                f"Der gespeicherte Endpunkt ({fmt_utc(end_time)}) ist in den Kursdaten nicht mehr vorhanden"
+            )
+        session.start_time = start_time
+        session.trader.preload(trades, initial_balance)
+        session.run_id = run_id
+        self._register(user_id, session)
+        return session
+
+    def _register(self, user_id: int, session: ReplaySession) -> None:
         mine = [s for s in self._sessions.values() if s.user_id == user_id]
         for old in sorted(mine, key=lambda s: s.last_used)[: max(0, len(mine) - MAX_PER_USER + 1)]:
             del self._sessions[old.id]  # älteste Sitzung weicht der neuen
         while len(self._sessions) >= MAX_TOTAL:
             del self._sessions[min(self._sessions.values(), key=lambda s: s.last_used).id]
         self._sessions[session.id] = session
-        logger.info("Backtest %s gestartet: %s ab %s", session.id, symbol, fmt_utc(session.start_time))
-        return session
 
     def _offset(self) -> int:
         return int(self._provider().status().server_utc_offset_seconds or 0)

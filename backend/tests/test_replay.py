@@ -484,3 +484,27 @@ def test_api_rewind_stops_at_start_and_at_last_trade(client):
     assert ok.status_code == 200  # bis genau zum Einstieg ist erlaubt
     blocked = client.post(f"/api/replay/{rid}/rewind", json={"steps": 1, "timeframe": "M1"})
     assert blocked.status_code == 422 and "Trade" in blocked.json()["message"]
+
+
+def test_api_resume_saved_run_and_update_on_save(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})
+    client.post(f"/api/replay/{rid}/step", json={"steps": 20, "timeframe": "M1"})
+    saved = client.post(f"/api/replay/{rid}/save", json={"name": "Lauf"}).json()  # schließt offene Position
+    sid = saved["id"]
+
+    st = client.post(f"/api/backtests/{sid}/resume")
+    assert st.status_code == 201
+    s = st.json()
+    assert s["run_id"] == sid and s["now_time"] == saved["end_time"] and s["start_time"] == saved["start_time"]
+    assert s["trades_count"] == 1 and s["positions"] == [] and s["id"] != rid
+
+    # weiterspielen, neuen Trade eröffnen, erneut speichern -> derselbe Eintrag wird aktualisiert
+    client.post(f"/api/replay/{s['id']}/step", json={"steps": 10, "timeframe": "M1"})
+    new = client.post(f"/api/replay/{s['id']}/positions", json={"side": "short", "lots": 1}).json()
+    assert new["id"] != saved["trades"][0]["id"]
+    again = client.post(f"/api/replay/{s['id']}/save", json={"name": "Lauf 2"})
+    assert again.status_code == 201 and again.json()["id"] == sid
+    assert len(again.json()["trades"]) == 2 and again.json()["end_time"] > saved["end_time"]
+    assert [x["name"] for x in client.get("/api/backtests").json()] == ["Lauf 2"]
+    assert client.post("/api/backtests/9999/resume").status_code == 404

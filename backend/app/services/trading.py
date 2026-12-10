@@ -127,6 +127,14 @@ class Trader:
         self.trades: list[Trade] = []
         self._seq = 0
 
+    def preload(self, trades: list[Trade], initial_balance: float) -> None:
+        """Gespeicherte Trades übernehmen (Fortsetzen einer Sitzung); es sind keine Positionen offen."""
+        self.initial_balance = initial_balance
+        self.trades = list(trades)
+        nums = [int(t.id[1:]) for t in trades if t.id[1:].isdigit()]
+        self._seq = max(nums, default=0)
+        self._open.clear()
+
     # -- Hilfen ---------------------------------------------------------------------------
     def _pnl(self, side: Side, lots: float, entry: float, exit_: float) -> tuple[float, float]:
         diff = (exit_ - entry) if side == "long" else (entry - exit_)

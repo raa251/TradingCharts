@@ -263,7 +263,10 @@ async def save_run(
     db: Session = Depends(get_db),
 ) -> SavedRun:
     session = _service(request).get(user.id, replay_id)
-    if db.scalar(select(func.count()).select_from(BacktestRun).where(BacktestRun.user_id == user.id)) >= MAX_SAVED_RUNS:
+    existing = db.get(BacktestRun, session.run_id) if session.run_id else None
+    if existing is not None and existing.user_id != user.id:
+        existing = None
+    if existing is None and db.scalar(select(func.count()).select_from(BacktestRun).where(BacktestRun.user_id == user.id)) >= MAX_SAVED_RUNS:
         raise InvalidOrder(f"Höchstens {MAX_SAVED_RUNS} gespeicherte Backtests – bitte alte löschen")
     async with session.lock:
         if body.close_open:
@@ -272,11 +275,9 @@ async def save_run(
         if not trades and not session.trader.positions:
             raise InvalidOrder("Es gibt noch keine Trades zum Speichern")
         stats = session.trader.stats()
-        row = BacktestRun(
-            user_id=user.id,
+        fields = dict(
             name=body.name.strip(),
             symbol=session.symbol,
-            created_at=int(time.time()),
             start_time=session.start_time,
             end_time=session.now_time,
             initial_balance=session.trader.initial_balance,
@@ -284,8 +285,15 @@ async def save_run(
             stats=stats.model_dump(mode="json"),
             trades=[t.model_dump(mode="json") for t in trades],
         )
-    db.add(row)
+        if existing is not None:  # fortgesetzte Sitzung: gespeicherten Lauf aktualisieren
+            row = existing
+            for k, v in fields.items():
+                setattr(row, k, v)
+        else:
+            row = BacktestRun(user_id=user.id, created_at=int(time.time()), **fields)
+            db.add(row)
     db.flush()
+    session.run_id = row.id
     return _saved(row, True)  # type: ignore[return-value]
 
 
@@ -364,6 +372,23 @@ def _row(db: Session, user: AuthUser, run_id: int) -> BacktestRun:
 @saved_router.get("/{run_id}", response_model=SavedRun)
 def get_saved(run_id: int, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> SavedRun:
     return _saved(_row(db, user, run_id), True)  # type: ignore[return-value]
+
+
+@saved_router.post("/{run_id}/resume", response_model=ReplayState, status_code=201)
+async def resume_saved(
+    run_id: int, request: Request, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)
+) -> ReplayState:
+    row = _row(db, user, run_id)
+    session = await _service(request).resume(
+        user.id,
+        symbol=row.symbol,
+        start_time=row.start_time,
+        end_time=row.end_time,
+        trades=[Trade(**t) for t in row.trades],
+        initial_balance=row.initial_balance,
+        run_id=row.id,
+    )
+    return session.state()
 
 
 @saved_router.delete("/{run_id}", status_code=204)

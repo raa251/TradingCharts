@@ -7,7 +7,13 @@ import { formatDisplayDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/risk";
 import type { OverallStats, SavedBacktest } from "@/lib/types";
 
-export function SavedBacktests({ refreshKey }: { refreshKey: number }) {
+export function SavedBacktests({
+  refreshKey,
+  onResume,
+}: {
+  refreshKey: number;
+  onResume: (id: number) => void;
+}) {
   const [list, setList] = useState<SavedBacktest[] | null>(null);
   const [overall, setOverall] = useState<OverallStats[]>([]);
   const [detail, setDetail] = useState<SavedBacktest | null>(null);
@@ -73,6 +79,13 @@ export function SavedBacktests({ refreshKey }: { refreshKey: number }) {
         </div>
         <StatsView stats={detail.stats} />
         <TradesTable trades={detail.trades ?? []} currency={detail.currency} />
+        <button
+          type="button"
+          onClick={() => onResume(detail.id)}
+          className="mr-2 rounded bg-accent px-2 py-1 font-medium text-white hover:opacity-90"
+        >
+          ▶ Hier fortsetzen
+        </button>
         <button
           type="button"
           onClick={() => void remove(detail.id)}

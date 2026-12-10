@@ -281,6 +281,7 @@ export const api = {
       body,
     }),
   savedBacktests: () => request<SavedBacktest[]>("/api/backtests"),
+  resumeBacktest: (id: number) => request<ReplayState>(`/api/backtests/${id}/resume`, { method: "POST" }),
   backtestSummary: () => request<OverallStats[]>("/api/backtests/summary"),
   savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
   deleteSavedBacktest: (id: number) =>

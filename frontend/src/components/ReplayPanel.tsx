@@ -76,7 +76,7 @@ export function ReplayPanel({ symbol, replay, ticket, onTicket, riskPct, onRiskP
           }}
         />
       )}
-      {tab === "saved" && <SavedBacktests refreshKey={savedKey} />}
+      {tab === "saved" && <SavedBacktests refreshKey={savedKey} onResume={(id) => void replay.resume(id)} />}
     </div>
   );
 }

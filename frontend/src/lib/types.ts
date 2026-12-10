@@ -241,6 +241,8 @@ export interface ReplayState {
   pip_size: number;
   digits: number;
   value_per_unit_lot: number;
+  /** gespeicherter Backtest, der fortgesetzt/aktualisiert wird */
+  run_id?: number | null;
   id: string;
   symbol: string;
   requested_start: number;
