@@ -6,7 +6,7 @@ export const metadata: Metadata = {
   description: "Lokale Trading-Analyseplattform mit MetaTrader 5",
   applicationName: "TradingCharts",
   icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
-  appleWebApp: { capable: true, title: "TradingCharts", statusBarStyle: "black-translucent" },
+  appleWebApp: { capable: true, title: "TradingCharts", statusBarStyle: "black" },
   robots: { index: false, follow: false }, // private Anwendung
 };
 

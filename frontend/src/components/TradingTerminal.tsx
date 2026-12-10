@@ -26,8 +26,19 @@ import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
 import type { ContractInfo } from "@/lib/risk";
 import { DEFAULT_TICKET, buildOrder, type Ticket } from "@/lib/ticket";
-import { DEFAULT_DRAW_COLOR, type Drawing, type DrawingType } from "@/lib/drawings";
-import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
+import {
+  DEFAULT_DRAW_COLOR,
+  type Drawing,
+  type DrawingType,
+} from "@/lib/drawings";
+import {
+  TIMEFRAMES,
+  type Candle,
+  type ConnectionState,
+  type OhlcBar,
+  type Tick,
+  type Timeframe,
+} from "@/lib/types";
 
 type PanelName = "indicators" | "alerts" | "appearance" | "backtest";
 const PANEL_TITLES: Record<PanelName, string> = {
@@ -46,7 +57,11 @@ interface TerminalProps {
   onLogout: () => void;
 }
 
-export function TradingTerminal({ username, authEnabled, onLogout }: TerminalProps) {
+export function TradingTerminal({
+  username,
+  authEnabled,
+  onLogout,
+}: TerminalProps) {
   const [symbol, setSymbol] = useState<string | null>(null);
   const [timeframe, setTimeframe] = useState<Timeframe>("M5");
   const [restored, setRestored] = useState(false);
@@ -66,13 +81,17 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const { theme, setTheme, reset: resetTheme } = useChartTheme();
 
   const dr = useDrawings(symbol);
-  const contract: ContractInfo = useMemo(() => contractInfo ?? { digits }, [contractInfo, digits]);
+  const contract: ContractInfo = useMemo(
+    () => contractInfo ?? { digits },
+    [contractInfo, digits],
+  );
   const [drawTool, setDrawTool] = useState<DrawingType | null>(null);
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [drawToolsVisible, setDrawToolsVisible] = useState(true);
   useEffect(() => {
     try {
-      if (localStorage.getItem("tc-draw-tools") === "0") setDrawToolsVisible(false);
+      if (localStorage.getItem("tc-draw-tools") === "0")
+        setDrawToolsVisible(false);
     } catch {
       /* ignorieren */
     }
@@ -87,8 +106,15 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
       /* ignorieren */
     }
   };
-  const [drawStyle, setDrawStyle] = useState({ color: DEFAULT_DRAW_COLOR, width: 2 });
-  const { add: addDrawing, replaceAll: replaceDrawings, remove: removeDrawing } = dr;
+  const [drawStyle, setDrawStyle] = useState({
+    color: DEFAULT_DRAW_COLOR,
+    width: 2,
+  });
+  const {
+    add: addDrawing,
+    replaceAll: replaceDrawings,
+    remove: removeDrawing,
+  } = dr;
   const drawingCallbacks = useMemo(
     () => ({
       onCreate: (d: Drawing) => {
@@ -116,7 +142,12 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const pickColor = useCallback(
     (color: string) => {
       setDrawStyle((s) => ({ ...s, color }));
-      if (selectedDrawing) replaceDrawings(dr.drawings.map((d) => (d.id === selectedDrawing ? { ...d, color } : d)));
+      if (selectedDrawing)
+        replaceDrawings(
+          dr.drawings.map((d) =>
+            d.id === selectedDrawing ? { ...d, color } : d,
+          ),
+        );
     },
     [selectedDrawing, replaceDrawings, dr.drawings],
   );
@@ -129,8 +160,18 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const placeOrder = (side: "long" | "short") => {
     const st = replay.state;
     if (!st) return;
-    const balance = replay.tradesInfo?.stats.final_balance ?? st.initial_balance;
-    const order = buildOrder(side, ticket, st.price, st.pip_size, st.digits, contract, balance, account.riskPct);
+    const balance =
+      replay.tradesInfo?.stats.final_balance ?? st.initial_balance;
+    const order = buildOrder(
+      side,
+      ticket,
+      st.price,
+      st.pip_size,
+      st.digits,
+      contract,
+      balance,
+      account.riskPct,
+    );
     if ("error" in order) replay.setError(order.error);
     else void replay.openPosition(order);
   };
@@ -155,7 +196,11 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const connected = wsState === "open" && providerState === "connected";
 
   // Bei schneller Wiedergabe Indikatoren höchstens alle 800 ms neu berechnen
-  const replayBarKey = useThrottledValue(replay.state?.cursor_time ?? null, 800, replayActive);
+  const replayBarKey = useThrottledValue(
+    replay.state?.cursor_time ?? null,
+    800,
+    replayActive,
+  );
 
   const ind = useIndicators({
     symbol,
@@ -172,7 +217,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
       const storedSymbol = localStorage.getItem("tc-symbol");
       const storedTf = localStorage.getItem("tc-timeframe");
       if (storedSymbol) setSymbol(storedSymbol);
-      if (storedTf && (TIMEFRAMES as readonly string[]).includes(storedTf)) setTimeframe(storedTf as Timeframe);
+      if (storedTf && (TIMEFRAMES as readonly string[]).includes(storedTf))
+        setTimeframe(storedTf as Timeframe);
     } catch {
       /* localStorage nicht verfügbar */
     }
@@ -181,8 +227,10 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
       const qSymbol = params.get("symbol");
       const qTf = params.get("tf");
       if (qSymbol && /^[\w.#+\-]{1,32}$/.test(qSymbol)) setSymbol(qSymbol);
-      if (qTf && (TIMEFRAMES as readonly string[]).includes(qTf)) setTimeframe(qTf as Timeframe);
-      if (qSymbol || qTf) window.history.replaceState(null, "", window.location.pathname);
+      if (qTf && (TIMEFRAMES as readonly string[]).includes(qTf))
+        setTimeframe(qTf as Timeframe);
+      if (qSymbol || qTf)
+        window.history.replaceState(null, "", window.location.pathname);
     } catch {
       /* ignorieren */
     }
@@ -206,11 +254,22 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
     (async () => {
       try {
         // Gold bevorzugt – auch wenn es nicht im Market Watch sichtbar ist, deshalb gezielt suchen
-        const gold = await api.symbols({ search: PREFERRED_SYMBOL, limit: 20 }, controller.signal);
+        const gold = await api.symbols(
+          { search: PREFERRED_SYMBOL, limit: 20 },
+          controller.signal,
+        );
         let list = gold;
-        if (!pickDefaultSymbol(gold)?.name.toUpperCase().startsWith(PREFERRED_SYMBOL)) {
-          list = await api.symbols({ visibleOnly: true, limit: 200 }, controller.signal);
-          if (list.length === 0) list = await api.symbols({ limit: 200 }, controller.signal);
+        if (
+          !pickDefaultSymbol(gold)
+            ?.name.toUpperCase()
+            .startsWith(PREFERRED_SYMBOL)
+        ) {
+          list = await api.symbols(
+            { visibleOnly: true, limit: 200 },
+            controller.signal,
+          );
+          if (list.length === 0)
+            list = await api.symbols({ limit: 200 }, controller.signal);
         }
         const pick = pickDefaultSymbol(list, favorites);
         if (pick) {
@@ -245,7 +304,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const previousState = useRef<ConnectionState | undefined>(undefined);
   useEffect(() => {
     const prev = previousState.current;
-    if (providerState === "connected" && prev && prev !== "connected") setReloadKey((k) => k + 1);
+    if (providerState === "connected" && prev && prev !== "connected")
+      setReloadKey((k) => k + 1);
     previousState.current = providerState;
   }, [providerState]);
 
@@ -274,16 +334,23 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const legendBar: OhlcBar | null = hovered ?? lastCandle;
   const connection = describeConnection(wsState, status);
   const overlay = !symbol
-    ? { title: connected ? "Symbol wird gewählt …" : connection.label, text: connection.detail || "Bitte Symbol wählen." }
+    ? {
+        title: connected ? "Symbol wird gewählt …" : connection.label,
+        text: connection.detail || "Bitte Symbol wählen.",
+      }
     : load.error
-      ? { title: load.error, text: load.retryable ? "Neuer Versuch läuft automatisch …" : "" }
+      ? {
+          title: load.error,
+          text: load.retryable ? "Neuer Versuch läuft automatisch …" : "",
+        }
       : streamError
         ? { title: streamError, text: "" }
         : load.loading && !lastCandle
           ? { title: "Lade Kerzen …", text: "" }
           : null;
 
-  const togglePanel = (name: PanelName) => setPanel((p) => (p === name ? null : name));
+  const togglePanel = (name: PanelName) =>
+    setPanel((p) => (p === name ? null : name));
   const panelButton = (name: PanelName, label: string, badge?: number) => (
     <button
       type="button"
@@ -298,10 +365,11 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
 
   return (
     <div className="flex h-dvh flex-col">
-      {/* Header reicht bis unter die Statusleiste (Safe-Area), damit dort keine Farbkante/Unschärfe entsteht */}
-      <header className="shrink-0 border-b border-border bg-panel pt-[env(safe-area-inset-top)]">
+      <header className="shrink-0 border-b border-border bg-panel">
         <div className="flex h-11 items-center gap-2 px-3 md:h-12">
-          <span className="mr-1 hidden text-sm font-bold tracking-tight text-accent sm:inline">TradingCharts</span>
+          <span className="mr-1 hidden text-sm font-bold tracking-tight text-accent sm:inline">
+            TradingCharts
+          </span>
           <SymbolPicker
             value={symbol}
             enabled={connected}
@@ -315,7 +383,11 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           </div>
           <div className="hidden h-5 w-px bg-border md:block" />
           <div className="hidden md:flex md:gap-1">
-            {panelButton("indicators", "ƒx Indikatoren", ind.items.length || undefined)}
+            {panelButton(
+              "indicators",
+              "ƒx Indikatoren",
+              ind.items.length || undefined,
+            )}
             {panelButton("alerts", "🔔 Alarme")}
             {panelButton("appearance", "🎨 Darstellung")}
             {panelButton("backtest", "⏪ Backtest")}
@@ -344,123 +416,145 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           {panelButton("appearance", "🎨")}
           {panelButton("backtest", "⏪")}
           {authEnabled && (
-            <button type="button" onClick={onLogout} className="shrink-0 rounded px-2 py-1 text-xs text-muted">
+            <button
+              type="button"
+              onClick={onLogout}
+              className="shrink-0 rounded px-2 py-1 text-xs text-muted"
+            >
               Abmelden
             </button>
           )}
         </div>
       </header>
 
-      <main className="relative min-h-0 flex-1">
-        <Chart
-          ref={chartRef}
-          symbol={symbol}
-          timeframe={timeframe}
-          digits={digits}
-          reloadKey={reloadKey}
-          onHover={setHovered}
-          onLastCandle={setLastCandle}
-          onLoadState={setLoad}
-          indicators={ind.renderItems}
-          theme={theme}
-          replayId={replayId}
-          replayState={replay.state}
-          onModifyPosition={(pid, field, price) => void replay.modifyPosition(pid, { [field]: price })}
-          drawings={dr.drawings}
-          drawTool={drawTool}
-          selectedDrawingId={selectedDrawing}
-          drawStyle={drawStyle}
-          contract={contract}
-          account={account}
-          drawingCallbacks={drawingCallbacks}
-        />
-        {symbol && (
-          <DrawingToolbar
-            tool={drawTool}
-            color={drawStyle.color}
-            width={drawStyle.width}
-            hasSelection={selectedDrawing !== null}
-            count={dr.drawings.length}
-            visible={drawToolsVisible}
-            onToggleVisible={toggleDrawTools}
-            onTool={setDrawTool}
-            onColor={pickColor}
-            onWidth={(width) => setDrawStyle((s) => ({ ...s, width }))}
-            onDeleteSelected={() => {
-              if (selectedDrawing) drawingCallbacks.onDelete(selectedDrawing);
-            }}
-            onClear={() => {
-              dr.clear();
-              setSelectedDrawing(null);
-            }}
-          />
-        )}
-        <OhlcLegend symbol={symbol} timeframe={timeframe} bar={legendBar} digits={digits}>
-          <IndicatorLegend
-            items={ind.renderItems}
-            errors={ind.errors}
-            onToggle={ind.toggle}
-            onRemove={ind.remove}
-            onOpenPanel={() => setPanel("indicators")}
-          />
-        </OhlcLegend>
-        {positionDialog && dr.drawings.find((d) => d.id === positionDialog) && (
-          <PositionDialog
-            drawing={dr.drawings.find((d) => d.id === positionDialog)!}
-            account={account}
-            contract={contract}
-            onSave={setAccount}
-            onDelete={() => {
-              drawingCallbacks.onDelete(positionDialog);
-              setPositionDialog(null);
-            }}
-            onClose={() => setPositionDialog(null)}
-          />
-        )}
-        {replay.state && (
-          <ReplayBar
-            state={replay.state}
-            playing={replay.playing}
-            speed={replay.speed}
+      <main className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* Chart-Bereich: schrumpft, wenn rechts/unten ein Panel angedockt ist (Preisachse bleibt sichtbar) */}
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <Chart
+            ref={chartRef}
+            symbol={symbol}
             timeframe={timeframe}
-            error={replay.error}
-            onPlaying={replay.setPlaying}
-            onSpeed={replay.setSpeed}
-            onStep={(unit) => void replay.step(unit, 1)}
-            onStop={replay.stop}
-            onOrder={placeOrder}
-            toast={replay.toast}
+            digits={digits}
+            reloadKey={reloadKey}
+            onHover={setHovered}
+            onLastCandle={setLastCandle}
+            onLoadState={setLoad}
+            indicators={ind.renderItems}
+            theme={theme}
+            replayId={replayId}
+            replayState={replay.state}
+            onModifyPosition={(pid, field, price) =>
+              void replay.modifyPosition(pid, { [field]: price })
+            }
+            drawings={dr.drawings}
+            drawTool={drawTool}
+            selectedDrawingId={selectedDrawing}
+            drawStyle={drawStyle}
+            contract={contract}
+            account={account}
+            drawingCallbacks={drawingCallbacks}
           />
-        )}
-        {overlay && (
-          <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
-            <div
-              className="pointer-events-auto max-w-md rounded-md border border-border bg-panel/95 px-5 py-4 text-center shadow-xl"
-              data-testid="chart-overlay"
-            >
-              <div className="text-sm font-medium">{overlay.title}</div>
-              {overlay.text && <div className="mt-1 text-xs text-muted">{overlay.text}</div>}
-              {load.error && !load.retryable && symbol && (
-                <button
-                  type="button"
-                  onClick={() => setReloadKey((k) => k + 1)}
-                  className="mt-3 rounded bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
-                >
-                  Erneut versuchen
-                </button>
-              )}
+          {symbol && (
+            <DrawingToolbar
+              tool={drawTool}
+              color={drawStyle.color}
+              width={drawStyle.width}
+              hasSelection={selectedDrawing !== null}
+              count={dr.drawings.length}
+              visible={drawToolsVisible}
+              onToggleVisible={toggleDrawTools}
+              onTool={setDrawTool}
+              onColor={pickColor}
+              onWidth={(width) => setDrawStyle((s) => ({ ...s, width }))}
+              onDeleteSelected={() => {
+                if (selectedDrawing) drawingCallbacks.onDelete(selectedDrawing);
+              }}
+              onClear={() => {
+                dr.clear();
+                setSelectedDrawing(null);
+              }}
+            />
+          )}
+          <OhlcLegend
+            symbol={symbol}
+            timeframe={timeframe}
+            bar={legendBar}
+            digits={digits}
+          >
+            <IndicatorLegend
+              items={ind.renderItems}
+              errors={ind.errors}
+              onToggle={ind.toggle}
+              onRemove={ind.remove}
+              onOpenPanel={() => setPanel("indicators")}
+            />
+          </OhlcLegend>
+          {positionDialog &&
+            dr.drawings.find((d) => d.id === positionDialog) && (
+              <PositionDialog
+                drawing={dr.drawings.find((d) => d.id === positionDialog)!}
+                account={account}
+                contract={contract}
+                onSave={setAccount}
+                onDelete={() => {
+                  drawingCallbacks.onDelete(positionDialog);
+                  setPositionDialog(null);
+                }}
+                onClose={() => setPositionDialog(null)}
+              />
+            )}
+          {replay.state && (
+            <ReplayBar
+              state={replay.state}
+              playing={replay.playing}
+              speed={replay.speed}
+              timeframe={timeframe}
+              error={replay.error}
+              onPlaying={replay.setPlaying}
+              onSpeed={replay.setSpeed}
+              onStep={(unit) => void replay.step(unit, 1)}
+              onStop={replay.stop}
+              onOrder={placeOrder}
+              toast={replay.toast}
+            />
+          )}
+          {overlay && (
+            <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
+              <div
+                className="pointer-events-auto max-w-md rounded-md border border-border bg-panel/95 px-5 py-4 text-center shadow-xl"
+                data-testid="chart-overlay"
+              >
+                <div className="text-sm font-medium">{overlay.title}</div>
+                {overlay.text && (
+                  <div className="mt-1 text-xs text-muted">{overlay.text}</div>
+                )}
+                {load.error && !load.retryable && symbol && (
+                  <button
+                    type="button"
+                    onClick={() => setReloadKey((k) => k + 1)}
+                    className="mt-3 rounded bg-accent px-3 py-1 text-xs font-medium text-white hover:opacity-90"
+                  >
+                    Erneut versuchen
+                  </button>
+                )}
+              </div>
             </div>
-          </div>
-        )}
+          )}
+        </div>
 
         {panel && (
           <aside
             aria-label={PANEL_TITLES[panel]}
-            className="absolute inset-x-0 bottom-0 z-30 flex h-[70%] flex-col rounded-t-xl border-t border-border bg-panel shadow-2xl md:inset-y-0 md:left-auto md:right-0 md:h-auto md:w-96 md:rounded-none md:border-l md:border-t-0"
+            className="z-30 flex h-[48%] shrink-0 flex-col border-t border-border bg-panel md:h-auto md:w-96 md:border-l md:border-t-0"
           >
             <div className="flex items-center justify-between border-b border-border px-3 py-2">
               <h2 className="text-sm font-semibold">{PANEL_TITLES[panel]}</h2>
-              <button type="button" onClick={() => setPanel(null)} aria-label="Schließen" className="rounded px-2 py-1 text-muted hover:bg-hover">
+              <button
+                type="button"
+                onClick={() => setPanel(null)}
+                aria-label="Schließen"
+                className="rounded px-2 py-1 text-muted hover:bg-hover"
+              >
                 ✕
               </button>
             </div>
@@ -489,9 +583,17 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
                   onOrder={placeOrder}
                 />
               ) : panel === "appearance" ? (
-                <ChartSettings theme={theme} onChange={setTheme} onReset={resetTheme} />
+                <ChartSettings
+                  theme={theme}
+                  onChange={setTheme}
+                  onReset={resetTheme}
+                />
               ) : (
-                <AlertsPanel symbol={symbol} timeframe={timeframe} lastPrice={tick?.bid ?? null} />
+                <AlertsPanel
+                  symbol={symbol}
+                  timeframe={timeframe}
+                  lastPrice={tick?.bid ?? null}
+                />
               )}
             </div>
           </aside>
