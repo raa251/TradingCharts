@@ -8,13 +8,20 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Optional
 
+import time
+
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, BeforeValidator, Field
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
 
-from app.auth import AuthUser, require_user
+from app.auth import AuthUser, get_db, require_user
+from app.db_models import BacktestRun
+from app.errors import InvalidOrder, ReplayNotFound
 from app.indicators.base import IndicatorResult
 from app.models import CandlesResponse, Timeframe
 from app.services.replay import ReplayService, ReplayState, StepResult
+from app.services.trading import Position, Stats, Trade
 
 router = APIRouter(prefix="/api/replay", dependencies=[Depends(require_user)])
 
@@ -123,3 +130,179 @@ async def replay_indicator(
         return await request.app.state.indicator_service.compute(
             indicator_id, session.symbol, body.timeframe, body.count, body.params, source=session
         )
+
+
+# ---- Handel im Backtest -------------------------------------------------------------------
+
+
+class OrderRequest(BaseModel):
+    side: Literal["long", "short"]
+    lots: float = Field(gt=0, le=10_000)
+    sl: Optional[float] = Field(default=None, gt=0)
+    tp: Optional[float] = Field(default=None, gt=0)
+
+
+class ModifyRequest(BaseModel):
+    """Nur gesendete Felder ändern sich; `null` entfernt Stopp bzw. Ziel."""
+
+    sl: Optional[float] = Field(default=None, gt=0)
+    tp: Optional[float] = Field(default=None, gt=0)
+
+
+class AccountRequest(BaseModel):
+    initial_balance: float = Field(gt=0, le=1_000_000_000)
+
+
+class SaveRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    close_open: bool = Field(default=True, description="Offene Positionen zum aktuellen Preis schließen (Grund: end)")
+
+
+class TradesResponse(BaseModel):
+    state: ReplayState
+    trades: list[Trade]
+    stats: Stats
+
+
+def _trades_response(session) -> TradesResponse:  # noqa: ANN001
+    return TradesResponse(state=session.state(), trades=session.trader.trades, stats=session.trader.stats())
+
+
+@router.post("/{replay_id}/positions", response_model=Position, status_code=201)
+async def open_position(
+    replay_id: str, body: OrderRequest, request: Request, user: AuthUser = Depends(require_user)
+) -> Position:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        return session.open_position(body.side, body.lots, body.sl, body.tp)
+
+
+@router.patch("/{replay_id}/positions/{position_id}", response_model=Position)
+async def modify_position(
+    replay_id: str, position_id: str, body: ModifyRequest, request: Request, user: AuthUser = Depends(require_user)
+) -> Position:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        return session.trader.modify(
+            position_id,
+            session.price,
+            set_sl="sl" in body.model_fields_set,
+            sl=body.sl,
+            set_tp="tp" in body.model_fields_set,
+            tp=body.tp,
+        )
+
+
+@router.post("/{replay_id}/positions/{position_id}/close", response_model=Trade)
+async def close_position(
+    replay_id: str, position_id: str, request: Request, user: AuthUser = Depends(require_user)
+) -> Trade:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        return session.close_position(position_id)
+
+
+@router.get("/{replay_id}/trades", response_model=TradesResponse)
+async def get_trades(replay_id: str, request: Request, user: AuthUser = Depends(require_user)) -> TradesResponse:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        return _trades_response(session)
+
+
+@router.post("/{replay_id}/account", response_model=TradesResponse)
+async def set_account(
+    replay_id: str, body: AccountRequest, request: Request, user: AuthUser = Depends(require_user)
+) -> TradesResponse:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        session.trader.initial_balance = body.initial_balance
+        return _trades_response(session)
+
+
+MAX_SAVED_RUNS = 100
+
+
+class SavedRunSummary(BaseModel):
+    id: int
+    name: str
+    symbol: str
+    created_at: int
+    start_time: int
+    end_time: int
+    initial_balance: float
+    currency: str
+    stats: Stats
+
+
+class SavedRun(SavedRunSummary):
+    trades: list[Trade]
+
+
+def _saved(row: BacktestRun, with_trades: bool) -> SavedRunSummary:
+    data = dict(
+        id=row.id, name=row.name, symbol=row.symbol, created_at=row.created_at, start_time=row.start_time,
+        end_time=row.end_time, initial_balance=row.initial_balance, currency=row.currency, stats=row.stats,
+    )
+    return SavedRun(**data, trades=row.trades) if with_trades else SavedRunSummary(**data)
+
+
+@router.post("/{replay_id}/save", response_model=SavedRun, status_code=201)
+async def save_run(
+    replay_id: str,
+    body: SaveRequest,
+    request: Request,
+    user: AuthUser = Depends(require_user),
+    db: Session = Depends(get_db),
+) -> SavedRun:
+    session = _service(request).get(user.id, replay_id)
+    if db.scalar(select(func.count()).select_from(BacktestRun).where(BacktestRun.user_id == user.id)) >= MAX_SAVED_RUNS:
+        raise InvalidOrder(f"Höchstens {MAX_SAVED_RUNS} gespeicherte Backtests – bitte alte löschen")
+    async with session.lock:
+        if body.close_open:
+            session.trader.close_all(session.price, session.now_time, "end")
+        trades = session.trader.trades
+        if not trades and not session.trader.positions:
+            raise InvalidOrder("Es gibt noch keine Trades zum Speichern")
+        stats = session.trader.stats()
+        row = BacktestRun(
+            user_id=user.id,
+            name=body.name.strip(),
+            symbol=session.symbol,
+            created_at=int(time.time()),
+            start_time=session.start_time,
+            end_time=session.now_time,
+            initial_balance=session.trader.initial_balance,
+            currency=session.trader.spec.currency,
+            stats=stats.model_dump(mode="json"),
+            trades=[t.model_dump(mode="json") for t in trades],
+        )
+    db.add(row)
+    db.flush()
+    return _saved(row, True)  # type: ignore[return-value]
+
+
+saved_router = APIRouter(prefix="/api/backtests", dependencies=[Depends(require_user)])
+
+
+@saved_router.get("", response_model=list[SavedRunSummary])
+def list_saved(user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> list[SavedRunSummary]:
+    rows = db.scalars(select(BacktestRun).where(BacktestRun.user_id == user.id).order_by(BacktestRun.created_at.desc()))
+    return [_saved(r, False) for r in rows]
+
+
+def _row(db: Session, user: AuthUser, run_id: int) -> BacktestRun:
+    row = db.get(BacktestRun, run_id)
+    if row is None or row.user_id != user.id:
+        raise ReplayNotFound("Gespeicherter Backtest nicht gefunden")
+    return row
+
+
+@saved_router.get("/{run_id}", response_model=SavedRun)
+def get_saved(run_id: int, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> SavedRun:
+    return _saved(_row(db, user, run_id), True)  # type: ignore[return-value]
+
+
+@saved_router.delete("/{run_id}", status_code=204)
+def delete_saved(run_id: int, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> Response:
+    db.delete(_row(db, user, run_id))
+    return Response(status_code=204)

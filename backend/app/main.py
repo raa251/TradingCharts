@@ -116,5 +116,6 @@ def create_app(
     app.include_router(user.router)
     app.include_router(alerts_api.router)
     app.include_router(replay_api.router)
+    app.include_router(replay_api.saved_router)
     app.include_router(ws.router)
     return app

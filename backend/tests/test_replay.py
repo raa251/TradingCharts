@@ -380,3 +380,64 @@ def test_api_accepts_fractional_seconds_from_browser(client):
     assert r.status_code == 201, r.text
     r = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 10, 7) + 0.9})
     assert r.status_code == 201, r.text
+
+
+def test_api_trading_and_saving(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    price = client.get(f"/api/replay/{rid}").json()["price"]
+
+    # Ordervalidierung: Stopp auf der falschen Seite -> 422 (kein Absturz)
+    bad = client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1, "sl": price + 1})
+    assert bad.status_code == 422 and bad.json()["error"] == "invalid_order"
+    assert client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 0}).status_code == 422
+
+    pos = client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1, "sl": price - 50, "tp": price + 50})
+    assert pos.status_code == 201
+    pid = pos.json()["id"]
+
+    # SL/TP während des Trades ändern; null entfernt das Ziel
+    m = client.patch(f"/api/replay/{rid}/positions/{pid}", json={"sl": price - 40})
+    assert m.status_code == 200 and m.json()["sl"] == pytest.approx(price - 40) and m.json()["tp"] == pytest.approx(price + 50)
+    m = client.patch(f"/api/replay/{rid}/positions/{pid}", json={"tp": None})
+    assert m.json()["tp"] is None
+
+    st = client.post(f"/api/replay/{rid}/step", json={"steps": 30, "timeframe": "M1"}).json()
+    assert st["state"]["positions"][0]["id"] == pid  # läuft noch (Stopp weit weg)
+
+    closed = client.post(f"/api/replay/{rid}/positions/{pid}/close")
+    assert closed.status_code == 200 and closed.json()["exit_reason"] == "manual"
+    assert client.post(f"/api/replay/{rid}/positions/{pid}/close").status_code == 404
+
+    t = client.get(f"/api/replay/{rid}/trades").json()
+    assert len(t["trades"]) == 1 and t["stats"]["trades"] == 1 and t["state"]["positions"] == []
+
+    # Speichern, Liste, Laden, Löschen
+    saved = client.post(f"/api/replay/{rid}/save", json={"name": "Test-Lauf"})
+    assert saved.status_code == 201 and saved.json()["name"] == "Test-Lauf" and len(saved.json()["trades"]) == 1
+    sid = saved.json()["id"]
+    lst = client.get("/api/backtests").json()
+    assert [x["id"] for x in lst] == [sid] and "trades" not in lst[0]
+    assert client.get(f"/api/backtests/{sid}").json()["trades"][0]["id"] == pid
+    assert client.delete(f"/api/backtests/{sid}").status_code == 204
+    assert client.get(f"/api/backtests/{sid}").status_code == 404
+
+
+def test_api_save_without_trades_is_rejected(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    r = client.post(f"/api/replay/{rid}/save", json={"name": "leer"})
+    assert r.status_code == 422 and r.json()["error"] == "invalid_order"
+
+
+def test_api_stop_loss_triggers_during_stepping(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    price = client.get(f"/api/replay/{rid}").json()["price"]
+    # Short mit enger Stopp-Marke: der sinusförmige Kurs steigt irgendwann darüber
+    pid = client.post(f"/api/replay/{rid}/positions", json={"side": "short", "lots": 1, "sl": price + 0.5}).json()["id"]
+    hit = None
+    for _ in range(40):
+        res = client.post(f"/api/replay/{rid}/step", json={"steps": 60, "timeframe": "M1"}).json()
+        if res["closed"]:
+            hit = res["closed"][0]
+            break
+    assert hit and hit["id"] == pid and hit["exit_reason"] == "sl"
+    assert res["state"]["positions"] == []

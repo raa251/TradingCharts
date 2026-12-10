@@ -47,3 +47,14 @@ class NoReplayData(ReplayError):
     """Für den gewählten Zeitraum liegen keine (ausreichenden) Kursdaten im Terminal vor."""
 
     code = "no_data"
+
+
+class InvalidOrder(ReplayError):
+    """Ungültige Backtest-Order (z. B. Stopp auf der falschen Seite, Replay beendet, zu viele Positionen)."""
+
+    code = "invalid_order"
+
+
+class PositionNotFound(ReplayError):
+    code = "position_not_found"
+    http_status = 404

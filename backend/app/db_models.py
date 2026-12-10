@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
-from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -106,3 +106,21 @@ class PushSubscription(Base):
     user_agent: Mapped[Optional[str]] = mapped_column(String(256), default=None)
     created_at: Mapped[int] = mapped_column(Integer)
     last_ok_at: Mapped[Optional[int]] = mapped_column(Integer, default=None)
+
+
+class BacktestRun(Base):
+    """Gespeicherte Backtest-Sitzung: Trade-Liste und Statistik (die Kerzen selbst werden nicht gespeichert)."""
+
+    __tablename__ = "backtest_runs"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    name: Mapped[str] = mapped_column(String(80))
+    symbol: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[int] = mapped_column(Integer, index=True)
+    start_time: Mapped[int] = mapped_column(Integer)
+    end_time: Mapped[int] = mapped_column(Integer)
+    initial_balance: Mapped[float] = mapped_column(Float)
+    currency: Mapped[str] = mapped_column(String(8))
+    stats: Mapped[Any] = mapped_column(JSON)
+    trades: Mapped[Any] = mapped_column(JSON)

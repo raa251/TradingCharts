@@ -31,6 +31,7 @@ from typing import Callable, Optional
 from pydantic import BaseModel
 
 from app.errors import (
+    InvalidOrder,
     InvalidReplayStart,
     NoReplayData,
     ProviderError,
@@ -38,6 +39,7 @@ from app.errors import (
 )
 from app.models import Candle, Timeframe
 from app.providers.base import MarketDataProvider
+from app.services.trading import ContractSpec, Position, Trade, Trader, spec_from
 
 logger = logging.getLogger(__name__)
 
@@ -82,12 +84,20 @@ class ReplayState(BaseModel):
     notice: Optional[str] = None
     server_utc_offset_seconds: int
     created_at: int
+    price: float = 0.0  # aktueller Replay-Preis (Schluss der letzten sichtbaren M1-Kerze)
+    positions: list[Position] = []
+    trades_count: int = 0
+    initial_balance: float = 10_000.0
+    currency: str = "USD"
+    pip_size: float = 0.0001
+    digits: int = 5
 
 
 class StepResult(BaseModel):
     state: ReplayState
     advanced: int
     candles: list[Candle]
+    closed: list[Trade] = []  # in diesem Schritt durch Stopp/Ziel geschlossene Trades
 
 
 class ReplaySession:
@@ -105,6 +115,7 @@ class ReplaySession:
         pos: int,
         clock: Callable[[], float],
         notice: Optional[str] = None,
+        spec: Optional[ContractSpec] = None,
     ) -> None:
         self.id = sid
         self.user_id = user_id
@@ -122,6 +133,8 @@ class ReplaySession:
         self.exhausted = False
         self.end_reason: Optional[str] = None
         self.lock = asyncio.Lock()
+        self.trader = Trader(spec or ContractSpec())
+        self._closed: list[Trade] = []
         self._agg: dict[Timeframe, list[Candle]] = {}
         self._hist: dict[Timeframe, list[Candle]] = {}
         self._hist_done: dict[Timeframe, bool] = {}
@@ -130,6 +143,10 @@ class ReplaySession:
     @property
     def cursor_time(self) -> int:
         return self.m1[self.pos - 1].time
+
+    @property
+    def price(self) -> float:
+        return self.m1[self.pos - 1].close
 
     @property
     def now_time(self) -> int:
@@ -152,6 +169,13 @@ class ReplaySession:
             notice=self.notice,
             server_utc_offset_seconds=self.offset,
             created_at=self.created_at,
+            price=self.price,
+            positions=self.trader.mark(self.price),
+            trades_count=len(self.trader.trades),
+            initial_balance=self.trader.initial_balance,
+            currency=self.trader.spec.currency,
+            pip_size=self.trader.spec.pip_size,
+            digits=self.trader.spec.digits,
         )
 
     # -- Kerzen je Timeframe (aus M1 aufgebaut, nur bis zum Cursor) --------------------------
@@ -268,15 +292,26 @@ class ReplaySession:
         for bar in self.m1[self.pos : self.pos + count]:
             for tf, lst in self._agg.items():
                 self._fold(lst, tf, bar)
+            self._closed.extend(self.trader.on_bar(bar))
         self.pos += count
         for tf, lst in self._agg.items():
             self._seal(lst, tf)
+
+    # -- Handel (alle unter dem Sitzungs-Lock aufgerufen) --------------------------------------
+    def open_position(self, side: str, lots: float, sl: Optional[float], tp: Optional[float]) -> Position:
+        if self.ended:
+            raise InvalidOrder("Der Replay ist beendet – keine neuen Positionen möglich")
+        return self.trader.open(side, lots, self.price, self.now_time, sl, tp)  # type: ignore[arg-type]
+
+    def close_position(self, pid: str) -> Trade:
+        return self.trader.close(pid, self.price, self.now_time, "manual")
 
     async def step(self, steps: int, unit: str, timeframe: Timeframe) -> StepResult:
         """Replay vorwärts bewegen: `steps` M1-Kerzen oder (unit="candle") bis zum Ende der nächsten Kerze von `timeframe`."""
         async with self.lock:
             self.last_used = self.clock()
             before_time = self.cursor_time
+            self._closed = []
             await self._ensure(self.pos + 1)
             if self.pos >= len(self.m1):
                 return StepResult(state=self.state(), advanced=0, candles=[])
@@ -300,7 +335,7 @@ class ReplaySession:
             self._reveal(count)
             changed_from = bucket_start(before_time, timeframe, self.offset)
             changed = [c for c in self._agg_for(timeframe) if c.time >= changed_from]
-            return StepResult(state=self.state(), advanced=count, candles=changed)
+            return StepResult(state=self.state(), advanced=count, candles=changed, closed=self._closed)
 
 
 class ReplayService:
@@ -404,6 +439,7 @@ class ReplayService:
         if bars[idx].time != start:
             notice = f"Zu diesem Zeitpunkt gibt es keine Kerze (Markt geschlossen?). Start verschoben auf {fmt_utc(bars[idx].time)}."
         return ReplaySession(
+            spec=await self._spec_for(provider, symbol),
             sid=uuid.uuid4().hex[:12],
             user_id=user_id,
             symbol=symbol,
@@ -415,6 +451,15 @@ class ReplayService:
             clock=self._clock,
             notice=notice,
         )
+
+    async def _spec_for(self, provider: MarketDataProvider, symbol: str) -> ContractSpec:
+        """Kontraktdaten (Tickwert, Pip-Größe, Lot-Schritte); bei Fehlern Näherungswerte statt Abbruch."""
+        try:
+            infos = await asyncio.wait_for(provider.list_symbols(), 10.0)
+            return spec_from(next((i for i in infos if i.name == symbol), None))
+        except Exception:  # noqa: BLE001 - Kontraktdaten sind nicht kritisch
+            logger.warning("Kontraktdaten für %s nicht verfügbar, verwende Näherung", symbol)
+            return ContractSpec()
 
     async def _first_daily(self, provider: MarketDataProvider, symbol: str) -> Optional[int]:
         """Älteste Tageskerze (günstig: wenige tausend Kerzen) als Anhaltspunkt für den Beginn der Historie."""
