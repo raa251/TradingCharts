@@ -25,7 +25,7 @@ class FakeMt5:
         self.broker_connected = True
         self.initialize_calls = 0
         self.symbols: dict[str, SimpleNamespace] = {
-            "EURUSD": SimpleNamespace(name="EURUSD", description="Euro vs US Dollar", path="Forex\\EURUSD", digits=5, visible=True),
+            "EURUSD": SimpleNamespace(name="EURUSD", description="Euro vs US Dollar", path="Forex\\EURUSD", digits=5, visible=True, point=0.00001, trade_tick_size=0.00001, trade_tick_value=1.0, trade_contract_size=100000.0, volume_min=0.01, volume_step=0.01, volume_max=100.0, currency_profit="USD"),
             "XAUUSD": SimpleNamespace(name="XAUUSD", description="Gold", path="Metals\\XAUUSD", digits=2, visible=True),
             "HIDDEN": SimpleNamespace(name="HIDDEN", description="", path="Other\\HIDDEN", digits=3, visible=False),
         }

@@ -64,6 +64,15 @@ class SymbolInfo(BaseModel):
     path: str = ""
     digits: int = 5
     visible: bool = Field(default=False, description="Im Market Watch des Terminals sichtbar")
+    # Kontraktdaten für Lotsize-/P&L-Berechnung (None, wenn der Provider sie nicht liefert)
+    point: Optional[float] = Field(default=None, description="Kleinste Preisänderung")
+    tick_size: Optional[float] = None
+    tick_value: Optional[float] = Field(default=None, description="Wert eines Ticks pro 1 Lot in Kontowährung")
+    contract_size: Optional[float] = None
+    volume_min: Optional[float] = None
+    volume_step: Optional[float] = None
+    volume_max: Optional[float] = None
+    currency_profit: Optional[str] = None
 
 
 class ConnectionState(str, Enum):

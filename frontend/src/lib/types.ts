@@ -31,6 +31,15 @@ export interface SymbolInfo {
   path: string;
   digits: number;
   visible: boolean;
+  /** Kontraktdaten (Lotsize/P&L); fehlen, wenn der Provider sie nicht liefert */
+  point?: number | null;
+  tick_size?: number | null;
+  tick_value?: number | null;
+  contract_size?: number | null;
+  volume_min?: number | null;
+  volume_step?: number | null;
+  volume_max?: number | null;
+  currency_profit?: string | null;
 }
 
 export type ConnectionState = "connected" | "connecting" | "disconnected";

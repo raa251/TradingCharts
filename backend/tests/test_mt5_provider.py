@@ -218,6 +218,10 @@ async def test_list_symbols_and_tick(fake):
         names = {s.name: s for s in await p.list_symbols()}
         assert set(names) == {"EURUSD", "XAUUSD", "HIDDEN"}
         assert names["EURUSD"].visible is True
+        eur = names["EURUSD"]
+        assert (eur.tick_value, eur.tick_size, eur.contract_size) == (1.0, 0.00001, 100000.0)
+        assert (eur.volume_min, eur.volume_step, eur.currency_profit) == (0.01, 0.01, "USD")
+        assert names["XAUUSD"].tick_value is None  # fehlende Felder -> None statt Fehler
         tick = await p.get_tick("EURUSD")
         assert tick.bid == 1.1 and tick.ask == 1.1002
         assert tick.time_ms == int((NOW - 0.5) * 1000)  # UTC-ms

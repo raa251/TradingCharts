@@ -326,6 +326,14 @@ class Mt5Provider(MarketDataProvider):
                 path=getattr(s, "path", "") or "",
                 digits=int(getattr(s, "digits", 5)),
                 visible=bool(getattr(s, "visible", False)),
+                point=_opt_float(s, "point"),
+                tick_size=_opt_float(s, "trade_tick_size"),
+                tick_value=_opt_float(s, "trade_tick_value"),
+                contract_size=_opt_float(s, "trade_contract_size"),
+                volume_min=_opt_float(s, "volume_min"),
+                volume_step=_opt_float(s, "volume_step"),
+                volume_max=_opt_float(s, "volume_max"),
+                currency_profit=getattr(s, "currency_profit", None) or None,
             )
             for s in raw
         ]
@@ -526,3 +534,12 @@ class Mt5Provider(MarketDataProvider):
             code, msg = self._mt5.last_error()
             raise ProviderError(f"Aktuelle Kerze nicht abrufbar ({code}: {msg})")
         return self._rates_to_candles(rates, timeframe, self._offset or 0)
+
+
+def _opt_float(obj: object, attr: str) -> Optional[float]:
+    value = getattr(obj, attr, None)
+    try:
+        number = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and number > 0 else None
