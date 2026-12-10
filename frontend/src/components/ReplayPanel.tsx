@@ -5,7 +5,7 @@ import { SavedBacktests } from "@/components/SavedBacktests";
 import { StatsView, TradesTable } from "@/components/TradesView";
 import type { useReplay } from "@/hooks/useReplay";
 import { formatDisplayDateTime } from "@/lib/format";
-import { RANDOM_RANGES, dateDaysAgo, randomBounds, type RandomRange } from "@/lib/replay";
+import { RANDOM_RANGES, dateDaysAgo, defaultSaveName, randomBounds, type RandomRange } from "@/lib/replay";
 import { parseWallTime, tzLabel } from "@/lib/timezone";
 import { formatMoney } from "@/lib/risk";
 import type { Ticket } from "@/lib/ticket";
@@ -313,7 +313,7 @@ function PositionRow({ p, currency, digits, replay }: { p: ReplayPosition; curre
 function TradesTab({ replay, onSaved }: { replay: Props["replay"]; onSaved: () => void }) {
   const state = replay.state!;
   const info = replay.tradesInfo;
-  const [name, setName] = useState(() => `${state.symbol} ${new Date().toISOString().slice(0, 10)}`);
+  const [name, setName] = useState(() => defaultSaveName(state.symbol, state.start_time, state.now_time));
   const [saving, setSaving] = useState(false);
 
   const save = async () => {

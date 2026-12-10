@@ -1,5 +1,5 @@
 // Reine Hilfsfunktionen des Backtests (ohne React, daher testbar). Zeiten intern UTC, Anzeige/Eingabe in der Anzeigezeit.
-import { formatDate } from "./timezone";
+import { formatDate, formatDateUnderscore } from "./timezone";
 
 /** Wiedergabegeschwindigkeiten in M1-Kerzen pro Sekunde (1 = eine Minute Marktzeit pro Sekunde). */
 export const SPEEDS = [1, 3, 10, 30, 60, 300] as const;
@@ -15,6 +15,16 @@ export function stepPlan(speed: number): { steps: number; delayMs: number } {
 /** "YYYY-MM-DD" (Anzeigezeit) für `days` Tage vor `nowSec`. */
 export function dateDaysAgo(days: number, nowSec: number): string {
   return formatDate(nowSec - days * 86_400);
+}
+
+/** Symbol ohne Broker-Suffix: "XAUUSD.cash" -> "XAUUSD", "EURUSD.r" -> "EURUSD". */
+export function baseSymbol(symbol: string): string {
+  return symbol.split(/[.#]/)[0] || symbol;
+}
+
+/** Standardname beim Speichern: Symbol_JJJJ_MM_TT_JJJJ_MM_TT (Start- und Enddatum des Backtests). */
+export function defaultSaveName(symbol: string, startSec: number, endSec: number): string {
+  return `${baseSymbol(symbol)}_${formatDateUnderscore(startSec)}_${formatDateUnderscore(endSec)}`;
 }
 
 export type RandomRange = "3m" | "1y" | "2y";
