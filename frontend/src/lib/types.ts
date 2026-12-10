@@ -160,7 +160,87 @@ export interface ActiveIndicator {
 
 // ---- Backtest (Replay) ----------------------------------------------------------
 
+export interface ReplayPosition {
+  id: string;
+  side: "long" | "short";
+  lots: number;
+  entry_time: number;
+  entry_price: number;
+  sl: number | null;
+  tp: number | null;
+  price: number;
+  pnl: number;
+  pips: number;
+}
+
+export interface ReplayTrade {
+  id: string;
+  side: "long" | "short";
+  lots: number;
+  entry_time: number;
+  entry_price: number;
+  exit_time: number;
+  exit_price: number;
+  exit_reason: "sl" | "tp" | "manual" | "end";
+  sl: number | null;
+  tp: number | null;
+  pnl: number;
+  pips: number;
+  r_multiple: number | null;
+}
+
+export interface ReplayStats {
+  initial_balance: number;
+  final_balance: number;
+  currency: string;
+  trades: number;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
+  net_profit: number;
+  gross_profit: number;
+  gross_loss: number;
+  profit_factor: number | null;
+  avg_win: number | null;
+  avg_loss: number | null;
+  expectancy: number | null;
+  best_trade: number | null;
+  worst_trade: number | null;
+  avg_r: number | null;
+  max_drawdown: number;
+  max_drawdown_pct: number;
+  total_pips: number;
+  approximate: boolean;
+}
+
+export interface ReplayTrades {
+  state: ReplayState;
+  trades: ReplayTrade[];
+  stats: ReplayStats;
+}
+
+export interface SavedBacktest {
+  id: number;
+  name: string;
+  symbol: string;
+  created_at: number;
+  start_time: number;
+  end_time: number;
+  initial_balance: number;
+  currency: string;
+  stats: ReplayStats;
+  trades?: ReplayTrade[];
+}
+
 export interface ReplayState {
+  price: number;
+  positions: ReplayPosition[];
+  trades_count: number;
+  initial_balance: number;
+  currency: string;
+  pip_size: number;
+  digits: number;
+  value_per_unit_lot: number;
   id: string;
   symbol: string;
   requested_start: number;
@@ -180,6 +260,7 @@ export interface ReplayStep {
   state: ReplayState;
   advanced: number;
   candles: Candle[];
+  closed: ReplayTrade[];
 }
 
 export interface ReplayStartInput {

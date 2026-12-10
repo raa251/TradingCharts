@@ -15,9 +15,11 @@ interface Props {
   onSpeed: (s: number) => void;
   onStep: (unit: "m1" | "candle") => void;
   onStop: () => void;
+  onOrder: (side: "long" | "short") => void;
+  toast: string | null;
 }
 
-export function ReplayBar({ state, playing, speed, timeframe, error, onPlaying, onSpeed, onStep, onStop }: Props) {
+export function ReplayBar({ state, playing, speed, timeframe, error, onPlaying, onSpeed, onStep, onStop, onOrder, toast }: Props) {
   // Tastatur: Pfeil rechts = +1 Kerze, Leertaste = Play/Pause (nicht beim Tippen in Eingabefeldern)
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -64,7 +66,14 @@ export function ReplayBar({ state, playing, speed, timeframe, error, onPlaying, 
           </option>
         ))}
       </select>
+      <button type="button" className={`${btn} font-semibold text-emerald-400`} disabled={state.ended} onClick={() => onOrder("long")}>
+        Buy
+      </button>
+      <button type="button" className={`${btn} font-semibold text-red-400`} disabled={state.ended} onClick={() => onOrder("short")}>
+        Sell
+      </button>
       <span className="px-1 text-xs tabular-nums text-muted">{formatUtcDateTime(state.now_time)} UTC</span>
+      {toast && <span className="max-w-xs truncate text-xs text-amber-300" title={toast}>{toast}</span>}
       {state.ended && <span className="text-xs text-amber-400">Gegenwart erreicht</span>}
       {error && <span className="max-w-xs truncate text-xs text-red-400" title={error}>{error}</span>}
       <button type="button" className={`${btn} text-red-300`} onClick={onStop}>

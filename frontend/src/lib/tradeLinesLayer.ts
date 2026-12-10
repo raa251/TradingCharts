@@ -1,0 +1,240 @@
+import type { IChartApi, IPrimitivePaneRenderer, ISeriesApi, ISeriesPrimitive, SeriesAttachedParameter, Time } from "lightweight-charts";
+import { withAlpha } from "./indicatorRender";
+import type { ReplayPosition } from "./types";
+
+type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
+
+export interface TradeLinesCallbacks {
+  /** Linie wurde verschoben: neuer Preis für Stopp bzw. Ziel */
+  onModify: (positionId: string, field: "sl" | "tp", price: number) => void;
+}
+
+interface Drag {
+  id: string;
+  field: "sl" | "tp";
+}
+
+const HIT_PX = 6;
+const GREEN = "#26a69a";
+const RED = "#ef5350";
+const GRAY = "#9aa4b2";
+
+/**
+ * Offene Backtest-Positionen im Chart: Einstieg, Stopp (SL) und Ziel (TP) als horizontale Linien mit
+ * Gewinn-/Verlustanzeige. SL und TP lassen sich per Ziehen verschieben; der Backend-Aufruf passiert beim Loslassen.
+ * Registriert sich vor der Zeichen-Ebene und beansprucht Ereignisse auf den Linien exklusiv.
+ */
+export class TradeLinesLayer implements ISeriesPrimitive<Time> {
+  private requestUpdate: (() => void) | null = null;
+  private positions: ReplayPosition[] = [];
+  private currency = "";
+  private valuePerUnitLot = 100_000;
+  private digits = 5;
+  private pipSize = 0.0001;
+  private drag: Drag | null = null;
+  private dragPrice: number | null = null;
+
+  constructor(
+    private readonly chart: IChartApi,
+    private readonly series: ISeriesApi<"Candlestick", Time>,
+    private readonly container: HTMLElement,
+    private cb: TradeLinesCallbacks,
+  ) {
+    series.attachPrimitive(this);
+    container.addEventListener("pointerdown", this.onPointerDown, true);
+    container.addEventListener("touchstart", this.onTouchStart, { capture: true, passive: true });
+    window.addEventListener("pointermove", this.onPointerMove);
+    window.addEventListener("pointerup", this.onPointerUp);
+  }
+
+  dispose(): void {
+    this.container.removeEventListener("pointerdown", this.onPointerDown, true);
+    this.container.removeEventListener("touchstart", this.onTouchStart, true);
+    window.removeEventListener("pointermove", this.onPointerMove);
+    window.removeEventListener("pointerup", this.onPointerUp);
+    try {
+      this.series.detachPrimitive(this);
+    } catch {
+      /* Chart bereits entfernt */
+    }
+  }
+
+  setCallbacks(cb: TradeLinesCallbacks): void {
+    this.cb = cb;
+  }
+
+  setPositions(list: ReplayPosition[], meta: { currency: string; valuePerUnitLot: number; digits: number; pipSize: number }): void {
+    this.positions = list;
+    this.currency = meta.currency;
+    this.valuePerUnitLot = meta.valuePerUnitLot;
+    this.digits = meta.digits;
+    this.pipSize = meta.pipSize;
+    if (this.drag && !list.some((p) => p.id === this.drag?.id)) {
+      this.drag = null; // Position wurde inzwischen geschlossen
+      this.dragPrice = null;
+    }
+    this.requestUpdate?.();
+  }
+
+  attached(param: SeriesAttachedParameter<Time>): void {
+    this.requestUpdate = param.requestUpdate;
+  }
+  detached(): void {
+    this.requestUpdate = null;
+  }
+  updateAllViews(): void {}
+
+  private readonly view = {
+    zOrder: () => "top" as const,
+    renderer: (): IPrimitivePaneRenderer | null => ({ draw: (t) => this.draw(t) }),
+  };
+  paneViews() {
+    return [this.view];
+  }
+
+  // ---- Ereignisse -----------------------------------------------------------------------------
+
+  private paneBounds(): { width: number; height: number } {
+    try {
+      return this.chart.paneSize(0);
+    } catch {
+      return { width: this.container.clientWidth, height: this.container.clientHeight };
+    }
+  }
+
+  private localY(clientX: number, clientY: number): number | null {
+    const r = this.container.getBoundingClientRect();
+    const x = clientX - r.left;
+    const y = clientY - r.top;
+    const size = this.paneBounds();
+    return x < 0 || y < 0 || x > size.width || y > size.height ? null : y;
+  }
+
+  private hit(y: number): Drag | null {
+    for (const p of this.positions) {
+      for (const field of ["sl", "tp"] as const) {
+        const level = p[field];
+        if (level === null) continue;
+        const ly = this.series.priceToCoordinate(level);
+        if (ly !== null && Math.abs(ly - y) <= HIT_PX) return { id: p.id, field };
+      }
+    }
+    return null;
+  }
+
+  private readonly onTouchStart = (e: TouchEvent): void => {
+    const t = e.touches[0];
+    const y = t && this.localY(t.clientX, t.clientY);
+    if (y !== null && y !== undefined && this.hit(y)) e.stopImmediatePropagation();
+  };
+
+  private readonly onPointerDown = (e: PointerEvent): void => {
+    if (e.button !== 0 || this.positions.length === 0) return;
+    const y = this.localY(e.clientX, e.clientY);
+    if (y === null) return;
+    const hit = this.hit(y);
+    if (!hit) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    this.drag = hit;
+    this.dragPrice = this.series.coordinateToPrice(y);
+    this.container.style.cursor = "ns-resize";
+    this.requestUpdate?.();
+  };
+
+  private readonly onPointerMove = (e: PointerEvent): void => {
+    if (!this.drag) return;
+    const r = this.container.getBoundingClientRect();
+    const price = this.series.coordinateToPrice(e.clientY - r.top);
+    if (price !== null) {
+      this.dragPrice = price;
+      this.requestUpdate?.();
+    }
+  };
+
+  private readonly onPointerUp = (): void => {
+    const drag = this.drag;
+    if (!drag) return;
+    const price = this.dragPrice;
+    this.drag = null;
+    this.dragPrice = null;
+    this.container.style.cursor = "";
+    if (price !== null) this.cb.onModify(drag.id, drag.field, Number(price.toFixed(this.digits)));
+    this.requestUpdate?.();
+  };
+
+  // ---- Rendern --------------------------------------------------------------------------------
+
+  private draw(target: DrawTarget): void {
+    if (this.positions.length === 0) return;
+    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr, bitmapSize }) => {
+      ctx.save();
+      ctx.font = `${Math.round(11 * vr)}px system-ui, sans-serif`;
+      ctx.textBaseline = "middle";
+      const W = bitmapSize.width;
+      const money = (v: number) =>
+        `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${this.currency}`.trim();
+
+      for (const p of this.positions) {
+        const dir = p.side === "long" ? 1 : -1;
+        const line = (price: number, color: string, label: string, dashed: boolean) => {
+          const y = this.series.priceToCoordinate(price);
+          if (y === null) return;
+          const py = Math.round(y * vr) + 0.5;
+          ctx.strokeStyle = color;
+          ctx.lineWidth = Math.max(1, Math.round(vr));
+          ctx.setLineDash(dashed ? [6 * hr, 4 * hr] : []);
+          ctx.beginPath();
+          ctx.moveTo(0, py);
+          ctx.lineTo(W, py);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const padX = 6 * hr;
+          const w = ctx.measureText(label).width + padX * 2;
+          const h = 17 * vr;
+          const x = W - w - 70 * hr; // links vom Preisachsen-Bereich
+          ctx.fillStyle = color;
+          ctx.fillRect(x, py - h / 2, w, h);
+          ctx.fillStyle = "#ffffff";
+          ctx.textAlign = "left";
+          ctx.fillText(label, x + padX, py);
+        };
+
+        line(
+          p.entry_price,
+          GRAY,
+          `${p.side === "long" ? "LONG" : "SHORT"} ${p.lots} · ${money(p.pnl)} · ${p.pips.toFixed(1)} Pips`,
+          false,
+        );
+        for (const field of ["sl", "tp"] as const) {
+          const stored = p[field];
+          const price = this.drag && this.drag.id === p.id && this.drag.field === field && this.dragPrice !== null ? this.dragPrice : stored;
+          if (price === null) continue;
+          const diff = (price - p.entry_price) * dir;
+          const pnl = diff * this.valuePerUnitLot * p.lots;
+          const pips = Math.abs(price - p.entry_price) / this.pipSize;
+          const rr = field === "tp" && p.sl !== null ? Math.abs(price - p.entry_price) / Math.abs(p.entry_price - p.sl) : null;
+          const base = field === "sl" ? "SL" : "TP";
+          line(
+            price,
+            field === "sl" ? RED : GREEN,
+            `${base} ${money(pnl)} · ${pips.toFixed(1)} Pips${rr !== null && Number.isFinite(rr) ? ` · RR ${rr.toFixed(2)}` : ""}`,
+            true,
+          );
+        }
+        // transparente Fläche zwischen Einstieg und TP/SL
+        const ey = this.series.priceToCoordinate(p.entry_price);
+        if (ey !== null) {
+          for (const [level, color] of [[p.tp, GREEN], [p.sl, RED]] as const) {
+            if (level === null) continue;
+            const ly = this.series.priceToCoordinate(level);
+            if (ly === null) continue;
+            ctx.fillStyle = withAlpha(color, 0.06);
+            ctx.fillRect(0, Math.min(ey, ly) * vr, W, Math.abs(ly - ey) * vr);
+          }
+        }
+      }
+      ctx.restore();
+    });
+  }
+}

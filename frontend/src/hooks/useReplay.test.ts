@@ -8,6 +8,8 @@ const mocks = vi.hoisted(() => ({
   replayState: vi.fn(),
   stepReplay: vi.fn(),
   deleteReplay: vi.fn(),
+  replayTrades: vi.fn(),
+  openPosition: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
@@ -32,6 +34,14 @@ const state = (over: Partial<ReplayState> = {}): ReplayState => ({
   notice: null,
   server_utc_offset_seconds: 0,
   created_at: 1,
+  price: 1,
+  positions: [],
+  trades_count: 0,
+  initial_balance: 10000,
+  currency: "USD",
+  pip_size: 0.0001,
+  digits: 5,
+  value_per_unit_lot: 100000,
   ...over,
 });
 
@@ -39,6 +49,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
   mocks.deleteReplay.mockResolvedValue(undefined);
+  mocks.replayTrades.mockResolvedValue({ state: state(), trades: [], stats: {} });
 });
 
 describe("useReplay", () => {
@@ -49,6 +60,7 @@ describe("useReplay", () => {
       state: state({ cursor_time: 1060, now_time: 1120 }),
       advanced: 1,
       candles: [{ time: 1000, open: 1, high: 1, low: 1, close: 1, volume: 0, closed: false }],
+      closed: [],
     });
     const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles }));
     await act(async () => {
@@ -69,5 +81,38 @@ describe("useReplay", () => {
     });
     await waitFor(() => expect(result.current.error).toBe("Keine Daten"));
     expect(result.current.state).toBeNull();
+  });
+
+  it("meldet durch Stopp/Ziel geschlossene Trades und hält die Wiedergabe an", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.stepReplay.mockResolvedValue({
+      state: state({ cursor_time: 1060, now_time: 1120 }),
+      advanced: 1,
+      candles: [],
+      closed: [{ id: "p1", side: "long", lots: 1, entry_time: 1, entry_price: 1, exit_time: 2, exit_price: 2, exit_reason: "tp", sl: null, tp: 2, pnl: 100, pips: 10, r_multiple: null }],
+    });
+    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    await act(async () => {
+      await result.current.start({ symbol: "EURUSD", start: 1000 });
+    });
+    act(() => result.current.setPlaying(true));
+    await act(async () => {
+      await result.current.step("m1", 1);
+    });
+    expect(result.current.toast).toContain("Ziel erreicht");
+    expect(result.current.playing).toBe(false);
+  });
+
+  it("meldet abgelehnte Orders als Fehlertext", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.openPosition.mockRejectedValue(new Error("Long: Der Stopp muss unter dem aktuellen Preis liegen"));
+    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    await act(async () => {
+      await result.current.start({ symbol: "EURUSD", start: 1000 });
+    });
+    await act(async () => {
+      expect(await result.current.openPosition({ side: "long", lots: 1, sl: 5, tp: null })).toBe(false);
+    });
+    expect(result.current.error).toContain("Stopp");
   });
 });

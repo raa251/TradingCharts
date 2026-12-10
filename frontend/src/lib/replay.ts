@@ -45,3 +45,19 @@ export function randomBounds(range: RandomRange, nowSec: number): { range_from: 
   const now = Math.floor(nowSec); // Backend erwartet ganze Sekunden
   return { range_from: now - days * 86_400, range_to: now - 3 * 86_400 };
 }
+
+import type { ReplayTrade } from "./types";
+
+const REASON_TEXT: Record<ReplayTrade["exit_reason"], string> = {
+  sl: "Stopp ausgelöst",
+  tp: "Ziel erreicht",
+  manual: "Position geschlossen",
+  end: "Am Ende geschlossen",
+};
+
+/** Kurztext für Hinweise: "Stopp ausgelöst: Long −100,00 USD". */
+export function describeClosed(t: ReplayTrade, currency: string): string {
+  const sign = t.pnl < 0 ? "−" : t.pnl > 0 ? "+" : "";
+  const money = `${sign}${Math.abs(t.pnl).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`.trim();
+  return `${REASON_TEXT[t.exit_reason]}: ${t.side === "long" ? "Long" : "Short"} ${money}`;
+}

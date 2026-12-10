@@ -11,7 +11,11 @@ import type {
   Me,
   PushConfig,
   ReplayStartInput,
+  ReplayPosition,
   ReplayState,
+  ReplayTrade,
+  ReplayTrades,
+  SavedBacktest,
   ReplayStep,
   SymbolInfo,
   Tick,
@@ -152,6 +156,20 @@ export const api = {
   replayState: (id: string, signal?: AbortSignal) => request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
   stepReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
     request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, { method: "POST", body }),
+  openPosition: (id: string, body: { side: "long" | "short"; lots: number; sl?: number | null; tp?: number | null }) =>
+    request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions`, { method: "POST", body }),
+  modifyPosition: (id: string, pid: string, body: { sl?: number | null; tp?: number | null }) =>
+    request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}`, { method: "PATCH", body }),
+  closePosition: (id: string, pid: string) =>
+    request<ReplayTrade>(`/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}/close`, { method: "POST" }),
+  replayTrades: (id: string) => request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/trades`),
+  setReplayAccount: (id: string, initial_balance: number) =>
+    request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/account`, { method: "POST", body: { initial_balance } }),
+  saveBacktest: (id: string, body: { name: string; close_open?: boolean }) =>
+    request<SavedBacktest>(`/api/replay/${encodeURIComponent(id)}/save`, { method: "POST", body }),
+  savedBacktests: () => request<SavedBacktest[]>("/api/backtests"),
+  savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
+  deleteSavedBacktest: (id: number) => request<void>(`/api/backtests/${id}`, { method: "DELETE" }),
   deleteReplay: (id: string) => request<void>(`/api/replay/${encodeURIComponent(id)}`, { method: "DELETE" }),
   replayCandles: (id: string, opts: { timeframe: Timeframe; count?: number; before?: number }, signal?: AbortSignal) =>
     request<CandlesResponse>(

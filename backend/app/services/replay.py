@@ -91,6 +91,7 @@ class ReplayState(BaseModel):
     currency: str = "USD"
     pip_size: float = 0.0001
     digits: int = 5
+    value_per_unit_lot: float = 100_000.0  # Geldwert einer Preisänderung von 1,0 bei 1 Lot
 
 
 class StepResult(BaseModel):
@@ -176,6 +177,7 @@ class ReplaySession:
             currency=self.trader.spec.currency,
             pip_size=self.trader.spec.pip_size,
             digits=self.trader.spec.digits,
+            value_per_unit_lot=self.trader.spec.value_per_unit_lot,
         )
 
     # -- Kerzen je Timeframe (aus M1 aufgebaut, nur bis zum Cursor) --------------------------

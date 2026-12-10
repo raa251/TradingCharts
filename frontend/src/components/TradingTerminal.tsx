@@ -24,6 +24,7 @@ import { useRiskAccount } from "@/hooks/useRiskAccount";
 import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
 import type { ContractInfo } from "@/lib/risk";
+import { DEFAULT_TICKET, buildOrder, type Ticket } from "@/lib/ticket";
 import { DEFAULT_DRAW_COLOR, type Drawing, type DrawingType } from "@/lib/drawings";
 import { TIMEFRAMES, type Candle, type ConnectionState, type OhlcBar, type Tick, type Timeframe } from "@/lib/types";
 
@@ -123,6 +124,15 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
     timeframe,
     onCandles: (cs) => cs.forEach((c) => chartRef.current?.applyCandle(c)),
   });
+  const [ticket, setTicket] = useState<Ticket>(DEFAULT_TICKET);
+  const placeOrder = (side: "long" | "short") => {
+    const st = replay.state;
+    if (!st) return;
+    const balance = replay.tradesInfo?.stats.final_balance ?? st.initial_balance;
+    const order = buildOrder(side, ticket, st.price, st.pip_size, st.digits, contract, balance, account.riskPct);
+    if ("error" in order) replay.setError(order.error);
+    else void replay.openPosition(order);
+  };
   const replayId = replay.state?.id ?? null;
   const replayActive = replayId !== null;
   const replayActiveRef = useRef(false);
@@ -347,6 +357,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
           indicators={ind.renderItems}
           theme={theme}
           replayId={replayId}
+          replayState={replay.state}
+          onModifyPosition={(pid, field, price) => void replay.modifyPosition(pid, { [field]: price })}
           drawings={dr.drawings}
           drawTool={drawTool}
           selectedDrawingId={selectedDrawing}
@@ -409,6 +421,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
             onSpeed={replay.setSpeed}
             onStep={(unit) => void replay.step(unit, 1)}
             onStop={replay.stop}
+            onOrder={placeOrder}
+            toast={replay.toast}
           />
         )}
         {overlay && (
@@ -460,11 +474,12 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
               ) : panel === "backtest" ? (
                 <ReplayPanel
                   symbol={symbol}
-                  state={replay.state}
-                  busy={replay.busy}
-                  error={replay.error}
-                  onStart={replay.start}
-                  onStop={replay.stop}
+                  replay={replay}
+                  ticket={ticket}
+                  onTicket={setTicket}
+                  riskPct={account.riskPct}
+                  onRiskPct={(riskPct) => setAccount({ ...account, riskPct })}
+                  onOrder={placeOrder}
                 />
               ) : panel === "appearance" ? (
                 <ChartSettings theme={theme} onChange={setTheme} onReset={resetTheme} />

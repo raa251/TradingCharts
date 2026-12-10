@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError, api } from "@/lib/api";
-import { DEFAULT_SPEED, stepPlan } from "@/lib/replay";
-import type { Candle, ReplayStartInput, ReplayState, Timeframe } from "@/lib/types";
+import { DEFAULT_SPEED, describeClosed, stepPlan } from "@/lib/replay";
+import type { BuiltOrder } from "@/lib/ticket";
+import type { Candle, ReplayStartInput, ReplayState, ReplayStats, ReplayTrade, SavedBacktest, Timeframe } from "@/lib/types";
 
 const STORAGE_KEY = "tc-replay-id";
 
@@ -28,6 +29,8 @@ export function useReplay({ timeframe, onCandles }: Options) {
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tradesInfo, setTradesInfo] = useState<{ trades: ReplayTrade[]; stats: ReplayStats } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
 
   const idRef = useRef<string | null>(null);
   const timeframeRef = useRef(timeframe);
@@ -109,6 +112,11 @@ export function useReplay({ timeframe, onCandles }: Options) {
       // Nur übernehmen, wenn der Timeframe inzwischen nicht gewechselt wurde (sonst lädt der Chart neu)
       if (requestedTf === timeframeRef.current && res.candles.length > 0) onCandlesRef.current(res.candles);
       if (res.state.ended) setPlaying(false);
+      if (res.closed.length > 0) {
+        setToast(res.closed.map((t) => describeClosed(t, res.state.currency)).join(" · "));
+        // Stopp/Ziel getroffen: Wiedergabe anhalten, damit man den Trade ansehen kann
+        setPlaying(false);
+      }
       return res;
     } catch (e) {
       setPlaying(false);
@@ -124,6 +132,82 @@ export function useReplay({ timeframe, onCandles }: Options) {
       stepping.current = false;
     }
   }, []);
+
+  // Trade-Liste und Statistik nachladen, wenn sich die Zahl der Trades oder das Startkapital ändert
+  const tradesKey = state ? `${state.id}|${state.trades_count}|${state.initial_balance}` : "";
+  useEffect(() => {
+    if (!tradesKey) {
+      setTradesInfo(null);
+      return;
+    }
+    const controller = new AbortController();
+    const id = tradesKey.split("|")[0];
+    api
+      .replayTrades(id)
+      .then((r) => {
+        if (!controller.signal.aborted) setTradesInfo({ trades: r.trades, stats: r.stats });
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [tradesKey]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  const refresh = useCallback(async () => {
+    const id = idRef.current;
+    if (!id) return;
+    try {
+      const s = await api.replayState(id);
+      if (idRef.current === id) setState(s);
+    } catch {
+      /* nächster Schritt meldet Probleme */
+    }
+  }, []);
+
+  /** Führt eine Handelsaktion aus; Fehler (ungültiger Stopp usw.) werden als Text gemeldet. */
+  const act = useCallback(
+    async <T,>(fn: (id: string) => Promise<T>): Promise<T | null> => {
+      const id = idRef.current;
+      if (!id) return null;
+      setError(null);
+      try {
+        const res = await fn(id);
+        await refresh();
+        return res;
+      } catch (e) {
+        setError(message(e, "Aktion fehlgeschlagen"));
+        return null;
+      }
+    },
+    [refresh],
+  );
+
+  const openPosition = useCallback(
+    async (o: BuiltOrder) => (await act((id) => api.openPosition(id, { side: o.side, lots: o.lots, sl: o.sl, tp: o.tp }))) !== null,
+    [act],
+  );
+  const modifyPosition = useCallback(
+    async (pid: string, body: { sl?: number | null; tp?: number | null }) =>
+      (await act((id) => api.modifyPosition(id, pid, body))) !== null,
+    [act],
+  );
+  const closePosition = useCallback(
+    async (pid: string) => {
+      const t = await act((id) => api.closePosition(id, pid));
+      if (t) setToast(describeClosed(t, state?.currency ?? ""));
+      return t !== null;
+    },
+    [act, state?.currency],
+  );
+  const setBalance = useCallback(async (n: number) => (await act((id) => api.setReplayAccount(id, n))) !== null, [act]);
+  const save = useCallback(
+    async (name: string): Promise<SavedBacktest | null> => act((id) => api.saveBacktest(id, { name })),
+    [act],
+  );
 
   // Wiedergabe: nächster Schritt erst nach der Antwort des vorherigen (kein Stau bei langsamem Backend)
   const playId = state?.id;
@@ -145,7 +229,27 @@ export function useReplay({ timeframe, onCandles }: Options) {
     };
   }, [playing, playId, speed, step]);
 
-  return { state, playing, speed, busy, error, setSpeed, setPlaying, start, stop, step, clearError: () => setError(null) };
+  return {
+    state,
+    playing,
+    speed,
+    busy,
+    error,
+    toast,
+    tradesInfo,
+    setSpeed,
+    setPlaying,
+    start,
+    stop,
+    step,
+    openPosition,
+    modifyPosition,
+    closePosition,
+    setBalance,
+    save,
+    setError,
+    clearError: () => setError(null),
+  };
 }
 
 /** Wert höchstens alle `ms` Millisekunden weitergeben (z. B. um Indikatoren bei schneller Wiedergabe zu schonen). */
