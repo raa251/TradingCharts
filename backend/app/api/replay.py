@@ -298,6 +298,62 @@ def list_saved(user: AuthUser = Depends(require_user), db: Session = Depends(get
     return [_saved(r, False) for r in rows]
 
 
+class OverallStats(BaseModel):
+    """Gesamtstatistik über alle gespeicherten Backtests einer Währung."""
+
+    currency: str
+    runs: int
+    trades: int
+    wins: int
+    losses: int
+    win_rate: Optional[float] = None
+    net_profit: float
+    gross_profit: float
+    gross_loss: float
+    profit_factor: Optional[float] = None
+    avg_trade: Optional[float] = None
+    best_trade: Optional[float] = None
+    worst_trade: Optional[float] = None
+    worst_drawdown_pct: float = 0.0
+    profitable_runs: int = 0
+    total_pips: float = 0.0
+
+
+def summarize(rows: list[BacktestRun]) -> list[OverallStats]:
+    groups: dict[str, list[BacktestRun]] = {}
+    for r in rows:
+        groups.setdefault(r.currency, []).append(r)
+    out: list[OverallStats] = []
+    for cur, rs in sorted(groups.items()):
+        st = [Stats(**r.stats) for r in rs]
+        trades = sum(x.trades for x in st)
+        wins = sum(x.wins for x in st)
+        gp = sum(x.gross_profit for x in st)
+        gl = sum(x.gross_loss for x in st)
+        net = sum(x.net_profit for x in st)
+        bests = [x.best_trade for x in st if x.best_trade is not None]
+        worsts = [x.worst_trade for x in st if x.worst_trade is not None]
+        out.append(
+            OverallStats(
+                currency=cur, runs=len(rs), trades=trades, wins=wins, losses=sum(x.losses for x in st),
+                win_rate=(wins / trades) if trades else None, net_profit=round(net, 2),
+                gross_profit=round(gp, 2), gross_loss=round(gl, 2),
+                profit_factor=(gp / abs(gl)) if gl else None,
+                avg_trade=(net / trades) if trades else None,
+                best_trade=max(bests) if bests else None, worst_trade=min(worsts) if worsts else None,
+                worst_drawdown_pct=max((x.max_drawdown_pct for x in st), default=0.0),
+                profitable_runs=sum(1 for x in st if x.net_profit > 0),
+                total_pips=round(sum(x.total_pips for x in st), 1),
+            )
+        )
+    return out
+
+
+@saved_router.get("/summary", response_model=list[OverallStats])
+def saved_summary(user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> list[OverallStats]:
+    return summarize(list(db.scalars(select(BacktestRun).where(BacktestRun.user_id == user.id))))
+
+
 def _row(db: Session, user: AuthUser, run_id: int) -> BacktestRun:
     row = db.get(BacktestRun, run_id)
     if row is None or row.user_id != user.id:

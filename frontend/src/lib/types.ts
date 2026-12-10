@@ -329,3 +329,23 @@ export interface PushConfig {
   public_key: string | null;
   devices: number;
 }
+
+/** Gesamtstatistik über alle gespeicherten Backtests (je Währung). */
+export interface OverallStats {
+  currency: string;
+  runs: number;
+  trades: number;
+  wins: number;
+  losses: number;
+  win_rate: number | null;
+  net_profit: number;
+  gross_profit: number;
+  gross_loss: number;
+  profit_factor: number | null;
+  avg_trade: number | null;
+  best_trade: number | null;
+  worst_trade: number | null;
+  worst_drawdown_pct: number;
+  profitable_runs: number;
+  total_pips: number;
+}

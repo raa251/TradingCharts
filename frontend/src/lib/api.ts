@@ -15,6 +15,7 @@ import type {
   ReplayState,
   ReplayTrade,
   ReplayTrades,
+  OverallStats,
   SavedBacktest,
   ReplayStep,
   SymbolInfo,
@@ -46,7 +47,10 @@ interface RequestOptions {
   signal?: AbortSignal;
 }
 
-async function request<T>(path: string, { method = "GET", body, signal }: RequestOptions = {}): Promise<T> {
+async function request<T>(
+  path: string,
+  { method = "GET", body, signal }: RequestOptions = {},
+): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${apiBaseUrl()}${path}`, {
@@ -54,11 +58,13 @@ async function request<T>(path: string, { method = "GET", body, signal }: Reques
       signal,
       cache: "no-store",
       credentials: "include", // Session-Cookie (auch bei Entwicklung mit getrenntem Port)
-      headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+      headers:
+        body !== undefined ? { "Content-Type": "application/json" } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch (error) {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    if (error instanceof DOMException && error.name === "AbortError")
+      throw error;
     throw new ApiError(0, "network", "Backend nicht erreichbar");
   }
   if (!response.ok) {
@@ -66,15 +72,28 @@ async function request<T>(path: string, { method = "GET", body, signal }: Reques
     let message = `Anfrage fehlgeschlagen (${response.status})`;
     try {
       const data = await response.json();
-      const detail = data?.detail && typeof data.detail === "object" && !Array.isArray(data.detail) ? data.detail : data;
+      const detail =
+        data?.detail &&
+        typeof data.detail === "object" &&
+        !Array.isArray(data.detail)
+          ? data.detail
+          : data;
       if (typeof detail?.error === "string") code = detail.error;
       if (typeof detail?.message === "string") message = detail.message;
-      else if (Array.isArray(data?.detail) && typeof data.detail[0]?.msg === "string") message = data.detail[0].msg;
+      else if (
+        Array.isArray(data?.detail) &&
+        typeof data.detail[0]?.msg === "string"
+      )
+        message = data.detail[0].msg;
     } catch {
       /* Body ist kein JSON */
     }
     // Sitzung abgelaufen: die App zeigt dann die Anmeldung (Login selbst ist ausgenommen)
-    if (response.status === 401 && path !== "/api/auth/login" && typeof window !== "undefined") {
+    if (
+      response.status === 401 &&
+      path !== "/api/auth/login" &&
+      typeof window !== "undefined"
+    ) {
       window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
     }
     throw new ApiError(response.status, code, message);
@@ -83,7 +102,9 @@ async function request<T>(path: string, { method = "GET", body, signal }: Reques
   return (await response.json()) as T;
 }
 
-function query(params: Record<string, string | number | boolean | undefined>): string {
+function query(
+  params: Record<string, string | number | boolean | undefined>,
+): string {
   const search = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
     if (value !== undefined && value !== "") search.set(key, String(value));
@@ -96,84 +117,183 @@ export const api = {
   // -- Anmeldung
   me: (signal?: AbortSignal) => request<Me>("/api/auth/me", { signal }),
   login: (username: string, password: string) =>
-    request<Me>("/api/auth/login", { method: "POST", body: { username, password } }),
+    request<Me>("/api/auth/login", {
+      method: "POST",
+      body: { username, password },
+    }),
   logout: () => request<void>("/api/auth/logout", { method: "POST" }),
 
   // -- Marktdaten
-  status: (signal?: AbortSignal) => request<ConnectionStatus>("/api/market/status", { signal }),
+  status: (signal?: AbortSignal) =>
+    request<ConnectionStatus>("/api/market/status", { signal }),
 
-  symbols: (opts: { search?: string; visibleOnly?: boolean; limit?: number } = {}, signal?: AbortSignal) =>
+  symbols: (
+    opts: { search?: string; visibleOnly?: boolean; limit?: number } = {},
+    signal?: AbortSignal,
+  ) =>
     request<SymbolInfo[]>(
       `/api/market/symbols${query({ search: opts.search, visible_only: opts.visibleOnly, limit: opts.limit })}`,
       { signal },
     ),
 
-  candles: (opts: { symbol: string; timeframe: Timeframe; count?: number; before?: number }, signal?: AbortSignal) =>
+  candles: (
+    opts: {
+      symbol: string;
+      timeframe: Timeframe;
+      count?: number;
+      before?: number;
+    },
+    signal?: AbortSignal,
+  ) =>
     request<CandlesResponse>(
       `/api/market/candles${query({ symbol: opts.symbol, timeframe: opts.timeframe, count: opts.count, before: opts.before })}`,
       { signal },
     ),
 
-  candlesMulti: (opts: { symbol: string; timeframes: Timeframe[]; count?: number }, signal?: AbortSignal) =>
+  candlesMulti: (
+    opts: { symbol: string; timeframes: Timeframe[]; count?: number },
+    signal?: AbortSignal,
+  ) =>
     request<{ symbol: string; candles: Record<Timeframe, Candle[]> }>(
       `/api/market/candles/multi${query({ symbol: opts.symbol, timeframes: opts.timeframes.join(","), count: opts.count })}`,
       { signal },
     ),
 
-  tick: (symbol: string, signal?: AbortSignal) => request<Tick>(`/api/market/tick${query({ symbol })}`, { signal }),
+  tick: (symbol: string, signal?: AbortSignal) =>
+    request<Tick>(`/api/market/tick${query({ symbol })}`, { signal }),
 
   // -- Favoriten und Einstellungen (geräteübergreifend)
-  favorites: (signal?: AbortSignal) => request<string[]>("/api/favorites", { signal }),
-  addFavorite: (symbol: string) => request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, { method: "PUT" }),
+  favorites: (signal?: AbortSignal) =>
+    request<string[]>("/api/favorites", { signal }),
+  addFavorite: (symbol: string) =>
+    request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, {
+      method: "PUT",
+    }),
   removeFavorite: (symbol: string) =>
-    request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, { method: "DELETE" }),
-  settings: (signal?: AbortSignal) => request<Record<string, unknown>>("/api/settings", { signal }),
+    request<string[]>(`/api/favorites/${encodeURIComponent(symbol)}`, {
+      method: "DELETE",
+    }),
+  settings: (signal?: AbortSignal) =>
+    request<Record<string, unknown>>("/api/settings", { signal }),
   putSetting: (key: string, value: unknown) =>
-    request<Record<string, unknown>>(`/api/settings/${encodeURIComponent(key)}`, { method: "PUT", body: { value } }),
+    request<Record<string, unknown>>(
+      `/api/settings/${encodeURIComponent(key)}`,
+      { method: "PUT", body: { value } },
+    ),
 
   // -- Indikatoren
-  indicators: (signal?: AbortSignal) => request<IndicatorMeta[]>("/api/indicators", { signal }),
+  indicators: (signal?: AbortSignal) =>
+    request<IndicatorMeta[]>("/api/indicators", { signal }),
   computeIndicator: (
     id: string,
-    opts: { symbol: string; timeframe: Timeframe; count?: number; params?: Record<string, unknown> },
+    opts: {
+      symbol: string;
+      timeframe: Timeframe;
+      count?: number;
+      params?: Record<string, unknown>;
+    },
     signal?: AbortSignal,
   ) =>
-    request<IndicatorResult>(`/api/indicators/${encodeURIComponent(id)}/compute`, {
-      method: "POST",
-      body: { symbol: opts.symbol, timeframe: opts.timeframe, count: opts.count ?? 1500, params: opts.params ?? {} },
-      signal,
-    }),
+    request<IndicatorResult>(
+      `/api/indicators/${encodeURIComponent(id)}/compute`,
+      {
+        method: "POST",
+        body: {
+          symbol: opts.symbol,
+          timeframe: opts.timeframe,
+          count: opts.count ?? 1500,
+          params: opts.params ?? {},
+        },
+        signal,
+      },
+    ),
 
   indicatorIssues: (signal?: AbortSignal) =>
-    request<{ file: string; message: string }[]>("/api/indicators/issues", { signal }),
+    request<{ file: string; message: string }[]>("/api/indicators/issues", {
+      signal,
+    }),
   reloadIndicators: () =>
-    request<{ indicators: string[]; issues: { file: string; message: string }[] }>("/api/indicators/reload", {
+    request<{
+      indicators: string[];
+      issues: { file: string; message: string }[];
+    }>("/api/indicators/reload", {
       method: "POST",
     }),
 
   // -- Backtest (Replay): Zustand liegt im Backend, alle Daten enden am Replay-Zeitpunkt
-  createReplay: (input: ReplayStartInput) => request<ReplayState>("/api/replay", { method: "POST", body: input }),
-  replayState: (id: string, signal?: AbortSignal) => request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
-  stepReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
-    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, { method: "POST", body }),
-  rewindReplay: (id: string, body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe }) =>
-    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/rewind`, { method: "POST", body }),
-  openPosition: (id: string, body: { side: "long" | "short"; lots: number; sl?: number | null; tp?: number | null }) =>
-    request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions`, { method: "POST", body }),
-  modifyPosition: (id: string, pid: string, body: { sl?: number | null; tp?: number | null }) =>
-    request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}`, { method: "PATCH", body }),
+  createReplay: (input: ReplayStartInput) =>
+    request<ReplayState>("/api/replay", { method: "POST", body: input }),
+  replayState: (id: string, signal?: AbortSignal) =>
+    request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
+  stepReplay: (
+    id: string,
+    body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe },
+  ) =>
+    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, {
+      method: "POST",
+      body,
+    }),
+  rewindReplay: (
+    id: string,
+    body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe },
+  ) =>
+    request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/rewind`, {
+      method: "POST",
+      body,
+    }),
+  openPosition: (
+    id: string,
+    body: {
+      side: "long" | "short";
+      lots: number;
+      sl?: number | null;
+      tp?: number | null;
+    },
+  ) =>
+    request<ReplayPosition>(`/api/replay/${encodeURIComponent(id)}/positions`, {
+      method: "POST",
+      body,
+    }),
+  modifyPosition: (
+    id: string,
+    pid: string,
+    body: { sl?: number | null; tp?: number | null },
+  ) =>
+    request<ReplayPosition>(
+      `/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}`,
+      { method: "PATCH", body },
+    ),
   closePosition: (id: string, pid: string) =>
-    request<ReplayTrade>(`/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}/close`, { method: "POST" }),
-  replayTrades: (id: string) => request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/trades`),
+    request<ReplayTrade>(
+      `/api/replay/${encodeURIComponent(id)}/positions/${encodeURIComponent(pid)}/close`,
+      { method: "POST" },
+    ),
+  replayTrades: (id: string) =>
+    request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/trades`),
   setReplayAccount: (id: string, initial_balance: number) =>
-    request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/account`, { method: "POST", body: { initial_balance } }),
+    request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/account`, {
+      method: "POST",
+      body: { initial_balance },
+    }),
   saveBacktest: (id: string, body: { name: string; close_open?: boolean }) =>
-    request<SavedBacktest>(`/api/replay/${encodeURIComponent(id)}/save`, { method: "POST", body }),
+    request<SavedBacktest>(`/api/replay/${encodeURIComponent(id)}/save`, {
+      method: "POST",
+      body,
+    }),
   savedBacktests: () => request<SavedBacktest[]>("/api/backtests"),
+  backtestSummary: () => request<OverallStats[]>("/api/backtests/summary"),
   savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
-  deleteSavedBacktest: (id: number) => request<void>(`/api/backtests/${id}`, { method: "DELETE" }),
-  deleteReplay: (id: string) => request<void>(`/api/replay/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  replayCandles: (id: string, opts: { timeframe: Timeframe; count?: number; before?: number }, signal?: AbortSignal) =>
+  deleteSavedBacktest: (id: number) =>
+    request<void>(`/api/backtests/${id}`, { method: "DELETE" }),
+  deleteReplay: (id: string) =>
+    request<void>(`/api/replay/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  replayCandles: (
+    id: string,
+    opts: { timeframe: Timeframe; count?: number; before?: number },
+    signal?: AbortSignal,
+  ) =>
     request<CandlesResponse>(
       `/api/replay/${encodeURIComponent(id)}/candles${query({ timeframe: opts.timeframe, count: opts.count, before: opts.before })}`,
       { signal },
@@ -181,27 +301,63 @@ export const api = {
   replayCompute: (
     id: string,
     indicatorId: string,
-    opts: { timeframe: Timeframe; count?: number; params?: Record<string, unknown> },
+    opts: {
+      timeframe: Timeframe;
+      count?: number;
+      params?: Record<string, unknown>;
+    },
     signal?: AbortSignal,
   ) =>
-    request<IndicatorResult>(`/api/replay/${encodeURIComponent(id)}/indicators/${encodeURIComponent(indicatorId)}/compute`, {
-      method: "POST",
-      body: { timeframe: opts.timeframe, count: opts.count ?? 1500, params: opts.params ?? {} },
-      signal,
-    }),
+    request<IndicatorResult>(
+      `/api/replay/${encodeURIComponent(id)}/indicators/${encodeURIComponent(indicatorId)}/compute`,
+      {
+        method: "POST",
+        body: {
+          timeframe: opts.timeframe,
+          count: opts.count ?? 1500,
+          params: opts.params ?? {},
+        },
+        signal,
+      },
+    ),
 
   // -- Alarme und Push
-  alerts: (signal?: AbortSignal) => request<AlertItem[]>("/api/alerts", { signal }),
-  createAlert: (input: AlertInput) => request<AlertItem>("/api/alerts", { method: "POST", body: input }),
-  updateAlert: (id: number, patch: Partial<Pick<AlertInput, "name" | "repeat" | "cooldown_s" | "config" | "timeframes">> & { active?: boolean }) =>
+  alerts: (signal?: AbortSignal) =>
+    request<AlertItem[]>("/api/alerts", { signal }),
+  createAlert: (input: AlertInput) =>
+    request<AlertItem>("/api/alerts", { method: "POST", body: input }),
+  updateAlert: (
+    id: number,
+    patch: Partial<
+      Pick<
+        AlertInput,
+        "name" | "repeat" | "cooldown_s" | "config" | "timeframes"
+      >
+    > & { active?: boolean },
+  ) =>
     request<AlertItem>(`/api/alerts/${id}`, { method: "PATCH", body: patch }),
-  deleteAlert: (id: number) => request<void>(`/api/alerts/${id}`, { method: "DELETE" }),
+  deleteAlert: (id: number) =>
+    request<void>(`/api/alerts/${id}`, { method: "DELETE" }),
   alertEvents: (limit = 50, signal?: AbortSignal) =>
-    request<AlertEventItem[]>(`/api/alert-events${query({ limit })}`, { signal }),
-  clearAlertEvents: () => request<void>("/api/alert-events", { method: "DELETE" }),
-  pushConfig: (signal?: AbortSignal) => request<PushConfig>("/api/push/config", { signal }),
+    request<AlertEventItem[]>(`/api/alert-events${query({ limit })}`, {
+      signal,
+    }),
+  clearAlertEvents: () =>
+    request<void>("/api/alert-events", { method: "DELETE" }),
+  pushConfig: (signal?: AbortSignal) =>
+    request<PushConfig>("/api/push/config", { signal }),
   pushSubscribe: (subscription: PushSubscriptionJSON) =>
-    request<void>("/api/push/subscribe", { method: "POST", body: subscription }),
-  pushUnsubscribe: (endpoint: string) => request<void>("/api/push/unsubscribe", { method: "POST", body: { endpoint } }),
-  pushTest: () => request<{ sent: number; failed: number }>("/api/push/test", { method: "POST" }),
+    request<void>("/api/push/subscribe", {
+      method: "POST",
+      body: subscription,
+    }),
+  pushUnsubscribe: (endpoint: string) =>
+    request<void>("/api/push/unsubscribe", {
+      method: "POST",
+      body: { endpoint },
+    }),
+  pushTest: () =>
+    request<{ sent: number; failed: number }>("/api/push/test", {
+      method: "POST",
+    }),
 };

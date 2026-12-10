@@ -418,6 +418,9 @@ def test_api_trading_and_saving(client):
     lst = client.get("/api/backtests").json()
     assert [x["id"] for x in lst] == [sid] and "trades" not in lst[0]
     assert client.get(f"/api/backtests/{sid}").json()["trades"][0]["id"] == pid
+    summ = client.get("/api/backtests/summary").json()
+    assert len(summ) == 1 and summ[0]["runs"] == 1 and summ[0]["trades"] == 1
+    assert summ[0]["net_profit"] == pytest.approx(lst[0]["stats"]["net_profit"], abs=0.01)
     assert client.delete(f"/api/backtests/{sid}").status_code == 204
     assert client.get(f"/api/backtests/{sid}").status_code == 404
 
