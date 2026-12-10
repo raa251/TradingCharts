@@ -60,6 +60,24 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   const dr = useDrawings(symbol);
   const [drawTool, setDrawTool] = useState<DrawingType | null>(null);
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
+  const [drawToolsVisible, setDrawToolsVisible] = useState(true);
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("tc-draw-tools") === "0") setDrawToolsVisible(false);
+    } catch {
+      /* ignorieren */
+    }
+  }, []);
+  const toggleDrawTools = () => {
+    const next = !drawToolsVisible;
+    setDrawToolsVisible(next);
+    if (!next) setDrawTool(null);
+    try {
+      localStorage.setItem("tc-draw-tools", next ? "1" : "0");
+    } catch {
+      /* ignorieren */
+    }
+  };
   const [drawStyle, setDrawStyle] = useState({ color: DEFAULT_DRAW_COLOR, width: 2 });
   const { add: addDrawing, replaceAll: replaceDrawings, remove: removeDrawing } = dr;
   const drawingCallbacks = useMemo(
@@ -329,6 +347,8 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
             width={drawStyle.width}
             hasSelection={selectedDrawing !== null}
             count={dr.drawings.length}
+            visible={drawToolsVisible}
+            onToggleVisible={toggleDrawTools}
             onTool={setDrawTool}
             onColor={pickColor}
             onWidth={(width) => setDrawStyle((s) => ({ ...s, width }))}

@@ -42,5 +42,6 @@ export const RANDOM_RANGES: { id: RandomRange; label: string; days: number }[] =
 /** Zufallsbereich: bis vor 3 Tage (damit genug Daten zum Vorwärtsspielen übrig sind). */
 export function randomBounds(range: RandomRange, nowSec: number): { range_from: number; range_to: number } {
   const days = RANDOM_RANGES.find((r) => r.id === range)?.days ?? 365;
-  return { range_from: nowSec - days * 86_400, range_to: nowSec - 3 * 86_400 };
+  const now = Math.floor(nowSec); // Backend erwartet ganze Sekunden
+  return { range_from: now - days * 86_400, range_to: now - 3 * 86_400 };
 }

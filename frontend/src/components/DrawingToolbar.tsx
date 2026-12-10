@@ -10,6 +10,8 @@ interface Props {
   width: number;
   hasSelection: boolean;
   count: number;
+  visible: boolean;
+  onToggleVisible: () => void;
   onTool: (t: DrawingType | null) => void;
   onColor: (c: string) => void;
   onWidth: (w: number) => void;
@@ -17,15 +19,31 @@ interface Props {
   onClear: () => void;
 }
 
-export function DrawingToolbar({ tool, color, width, hasSelection, count, onTool, onColor, onWidth, onDeleteSelected, onClear }: Props) {
+export function DrawingToolbar({ tool, color, width, hasSelection, count, visible, onToggleVisible, onTool, onColor, onWidth, onDeleteSelected, onClear }: Props) {
   const btn = (active: boolean) =>
     `flex h-8 w-8 shrink-0 items-center justify-center rounded text-sm ${active ? "bg-accent/25 text-accent" : "text-text hover:bg-hover"}`;
+  if (!visible) {
+    return (
+      <button
+        type="button"
+        title="Zeichenwerkzeuge einblenden"
+        aria-label="Zeichenwerkzeuge einblenden"
+        onClick={onToggleVisible}
+        className="absolute left-1 top-1/2 z-20 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-lg border border-border bg-panel/90 text-sm text-muted shadow hover:text-text"
+      >
+        ✎
+      </button>
+    );
+  }
   return (
     <div
       role="toolbar"
       aria-label="Zeichenwerkzeuge"
       className="absolute left-1 top-1/2 z-20 flex max-h-[80%] -translate-y-1/2 flex-col items-center gap-0.5 overflow-y-auto rounded-lg border border-border bg-panel/95 p-1 shadow-lg"
     >
+      <button type="button" title="Leiste ausblenden" aria-label="Zeichenwerkzeuge ausblenden" className={`${btn(false)} text-muted`} onClick={onToggleVisible}>
+        «
+      </button>
       <button type="button" title="Auswählen (Esc)" aria-pressed={tool === null} className={btn(tool === null)} onClick={() => onTool(null)}>
         ⌖
       </button>

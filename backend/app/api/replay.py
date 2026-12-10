@@ -6,10 +6,10 @@ Antworten enthalten ausschließlich Daten bis zum aktuellen Replay-Zeitpunkt.
 
 from __future__ import annotations
 
-from typing import Any, Literal, Optional
+from typing import Annotated, Any, Literal, Optional
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, BeforeValidator, Field
 
 from app.auth import AuthUser, require_user
 from app.indicators.base import IndicatorResult
@@ -23,12 +23,22 @@ def _service(request: Request) -> ReplayService:
     return request.app.state.replay
 
 
+def _whole_seconds(v: Any) -> Any:
+    """Brüche (z. B. Date.now()/1000 aus dem Browser) auf ganze Sekunden abrunden statt abzulehnen."""
+    if isinstance(v, float) and v == v and abs(v) != float("inf"):
+        return int(v // 1)
+    return v
+
+
+Seconds = Annotated[Optional[int], BeforeValidator(_whole_seconds)]
+
+
 class ReplayCreate(BaseModel):
     symbol: str = Field(min_length=1, max_length=64)
-    start: Optional[int] = Field(default=None, ge=0, description="Startzeitpunkt, Unix-Sekunden UTC")
+    start: Seconds = Field(default=None, ge=0, description="Startzeitpunkt, Unix-Sekunden UTC")
     random: bool = Field(default=False, description="Zufälligen Zeitpunkt wählen (statt `start`)")
-    range_from: Optional[int] = Field(default=None, ge=0, description="Zufallsbereich ab (Unix-Sekunden UTC)")
-    range_to: Optional[int] = Field(default=None, ge=0, description="Zufallsbereich bis (Unix-Sekunden UTC)")
+    range_from: Seconds = Field(default=None, ge=0, description="Zufallsbereich ab (Unix-Sekunden UTC)")
+    range_to: Seconds = Field(default=None, ge=0, description="Zufallsbereich bis (Unix-Sekunden UTC)")
 
 
 class StepRequest(BaseModel):

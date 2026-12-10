@@ -43,6 +43,12 @@ describe("Zufallsbereich und Datum", () => {
     expect(randomBounds("3m", now).range_from).toBeGreaterThan(b.range_from);
   });
 
+  it("liefert ganze Sekunden auch bei Bruchteilen", () => {
+    const b = randomBounds("1y", now + 0.789);
+    expect(Number.isInteger(b.range_from)).toBe(true);
+    expect(Number.isInteger(b.range_to)).toBe(true);
+  });
+
   it("dateDaysAgo liefert ein UTC-Datum", () => {
     expect(dateDaysAgo(7, now)).toBe("2024-01-03");
     expect(dateDaysAgo(0, now)).toBe("2024-01-10");

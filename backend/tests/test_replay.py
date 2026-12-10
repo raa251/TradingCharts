@@ -369,3 +369,14 @@ def test_api_errors_are_json_not_crashes(client):
     assert client.post("/api/replay", json={"symbol": "EURUSD", "start": "gestern"}).status_code == 422
     assert client.post("/api/replay/xyz/step", json={}).status_code == 404
     assert client.get("/api/health").status_code == 200  # Backend läuft nach allen Fehlern weiter
+
+
+def test_api_accepts_fractional_seconds_from_browser(client):
+    """Date.now()/1000 liefert Bruchteile -> auf ganze Sekunden abrunden statt 422."""
+    r = client.post(
+        "/api/replay",
+        json={"symbol": "EURUSD", "random": True, "range_from": utc(1) + 0.5, "range_to": utc(9, 23) + 0.25},
+    )
+    assert r.status_code == 201, r.text
+    r = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 10, 7) + 0.9})
+    assert r.status_code == 201, r.text
