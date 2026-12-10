@@ -16,7 +16,7 @@ export const viewport: Viewport = {
   maximumScale: 1, // kein Seiten-Zoom per Pinch/Doppeltipp: Chart und Preisachse bleiben fixiert
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#131722",
+  themeColor: "#1e222d",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

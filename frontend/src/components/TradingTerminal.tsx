@@ -297,8 +297,9 @@ export function TradingTerminal({ username, authEnabled, onLogout }: TerminalPro
   );
 
   return (
-    <div className="flex h-dvh flex-col pt-[env(safe-area-inset-top)]">
-      <header className="shrink-0 border-b border-border bg-panel">
+    <div className="flex h-dvh flex-col">
+      {/* Header reicht bis unter die Statusleiste (Safe-Area), damit dort keine Farbkante/Unschärfe entsteht */}
+      <header className="shrink-0 border-b border-border bg-panel pt-[env(safe-area-inset-top)]">
         <div className="flex h-11 items-center gap-2 px-3 md:h-12">
           <span className="mr-1 hidden text-sm font-bold tracking-tight text-accent sm:inline">TradingCharts</span>
           <SymbolPicker
