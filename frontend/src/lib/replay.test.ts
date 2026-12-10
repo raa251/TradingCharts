@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { dateDaysAgo, parseUtcInput, randomBounds, stepPlan } from "./replay";
+import { beforeEach } from "vitest";
+import { dateDaysAgo, randomBounds, stepPlan } from "./replay";
+import { parseWallTime as parseUtcInput, setTzMode } from "./timezone";
+
+beforeEach(() => setTzMode("utc")); // deterministisch, unabhängig von der Zeitzone des Testrechners
 
 describe("parseUtcInput", () => {
   it("interpretiert Datum und Uhrzeit als UTC", () => {

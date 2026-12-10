@@ -4,8 +4,9 @@ import { useEffect, useState } from "react";
 import { SavedBacktests } from "@/components/SavedBacktests";
 import { StatsView, TradesTable } from "@/components/TradesView";
 import type { useReplay } from "@/hooks/useReplay";
-import { formatUtcDateTime } from "@/lib/format";
-import { RANDOM_RANGES, dateDaysAgo, parseUtcInput, randomBounds, type RandomRange } from "@/lib/replay";
+import { formatDisplayDateTime } from "@/lib/format";
+import { RANDOM_RANGES, dateDaysAgo, randomBounds, type RandomRange } from "@/lib/replay";
+import { parseWallTime, tzLabel } from "@/lib/timezone";
 import { formatMoney } from "@/lib/risk";
 import type { Ticket } from "@/lib/ticket";
 import type { ReplayPosition } from "@/lib/types";
@@ -89,8 +90,8 @@ function StartTab({ symbol, replay }: { symbol: string | null; replay: Props["re
 
   const startAt = () => {
     if (!symbol) return;
-    const start = parseUtcInput(date, time);
-    if (start === null) return setLocalError("Ungültiges Datum oder Uhrzeit (Format JJJJ-MM-TT und HH:MM, UTC).");
+    const start = parseWallTime(date, time);
+    if (start === null) return setLocalError(`Ungültiges Datum oder Uhrzeit (Format JJJJ-MM-TT und HH:MM, ${tzLabel()}).`);
     if (start > Date.now() / 1000 - 3600) return setLocalError("Der Zeitpunkt muss in der Vergangenheit liegen.");
     setLocalError(null);
     void replay.start({ symbol, start });
@@ -104,12 +105,12 @@ function StartTab({ symbol, replay }: { symbol: string | null; replay: Props["re
   return (
     <div className="space-y-4 p-3">
       <p className="text-xs text-muted">
-        Spielt die Vergangenheit Kerze für Kerze vor (M1-Auflösung, ohne Blick in die Zukunft). Alle Zeiten in UTC.
+        Spielt die Vergangenheit Kerze für Kerze vor (M1-Auflösung, ohne Blick in die Zukunft). Alle Zeiten in {tzLabel()}.
       </p>
       {state && (
         <div className="rounded border border-border bg-bg p-2 text-xs">
           <div>
-            Aktiv: <span className="font-medium">{state.symbol}</span> – {formatUtcDateTime(state.now_time)} UTC
+            Aktiv: <span className="font-medium">{state.symbol}</span> – {formatDisplayDateTime(state.now_time)}
           </div>
           {state.notice && <div className="mt-1 text-muted">{state.notice}</div>}
           {state.ended && <div className="mt-1 text-amber-400">Gegenwart erreicht – keine weiteren Daten.</div>}
@@ -122,7 +123,7 @@ function StartTab({ symbol, replay }: { symbol: string | null; replay: Props["re
         <h3 className="text-xs font-semibold uppercase text-muted">Startzeitpunkt wählen</h3>
         <div className="flex gap-2">
           <input type="date" aria-label="Datum" value={date} onChange={(e) => setDate(e.target.value)} className={inputCls} />
-          <input type="time" aria-label="Uhrzeit (UTC)" value={time} onChange={(e) => setTime(e.target.value)} className={`${inputCls} w-28`} />
+          <input type="time" aria-label={`Uhrzeit (${tzLabel()})`} value={time} onChange={(e) => setTime(e.target.value)} className={`${inputCls} w-28`} />
         </div>
         <div className="flex flex-wrap gap-1">
           {[7, 30, 90, 365].map((d) => (

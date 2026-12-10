@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { formatPrice, formatUtcDateTime } from "@/lib/format";
+import { tzLabel } from "@/lib/timezone";
+import { formatPrice, formatDisplayDateTime } from "@/lib/format";
 import type { OhlcBar, Timeframe } from "@/lib/types";
 
 interface Props {
@@ -48,7 +49,7 @@ export function OhlcLegend({ symbol, timeframe, bar, digits, children }: Props) 
           </>
         )}
       </div>
-      <div className="mt-0.5 text-[11px] text-muted">{bar ? formatUtcDateTime(bar.time) : "Zeiten in UTC"}</div>
+      <div className="mt-0.5 text-[11px] text-muted">{bar ? formatDisplayDateTime(bar.time) : `Zeiten in ${tzLabel()}`}</div>
       {children}
     </div>
   );

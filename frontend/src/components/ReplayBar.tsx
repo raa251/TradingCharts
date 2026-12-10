@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { formatUtcDateTime } from "@/lib/format";
+import { formatDisplayDateTime } from "@/lib/format";
 import { SPEEDS } from "@/lib/replay";
 import type { ReplayState, Timeframe } from "@/lib/types";
 
@@ -142,7 +142,7 @@ export function ReplayBar({
         Sell
       </button>
       <span className="px-1 text-xs tabular-nums text-muted">
-        {formatUtcDateTime(state.now_time)} UTC
+        {formatDisplayDateTime(state.now_time)} UTC
       </span>
       {toast && (
         <span

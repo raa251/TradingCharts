@@ -1,6 +1,6 @@
 "use client";
 
-import { formatUtcDateTime } from "@/lib/format";
+import { formatDisplayDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/risk";
 import type { ReplayStats, ReplayTrade } from "@/lib/types";
 
@@ -63,10 +63,10 @@ export function TradesTable({ trades, currency }: { trades: ReplayTrade[]; curre
               <td className="py-1 pr-2">{i + 1}</td>
               <td className={`pr-2 ${t.side === "long" ? "text-emerald-400" : "text-red-400"}`}>{t.side === "long" ? "Long" : "Short"}</td>
               <td className="pr-2">{num(t.lots)}</td>
-              <td className="pr-2" title={`${formatUtcDateTime(t.entry_time)} UTC`}>
+              <td className="pr-2" title={`${formatDisplayDateTime(t.entry_time)}`}>
                 {t.entry_price}
               </td>
-              <td className="pr-2" title={`${formatUtcDateTime(t.exit_time)} UTC`}>
+              <td className="pr-2" title={`${formatDisplayDateTime(t.exit_time)}`}>
                 {t.exit_price}
               </td>
               <td className="pr-2">{REASON[t.exit_reason]}</td>

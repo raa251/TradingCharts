@@ -1,3 +1,5 @@
+import { formatDateTime, tzLabel } from "./timezone";
+
 export function formatPrice(value: number | null | undefined, digits: number): string {
   if (value === null || value === undefined || Number.isNaN(value)) return "–";
   return value.toFixed(Math.max(0, digits));
@@ -19,8 +21,7 @@ export function formatUtcOffset(seconds: number | null | undefined): string {
   return `UTC${sign}${hours}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
 }
 
-export function formatUtcDateTime(unixSeconds: number): string {
-  const d = new Date(unixSeconds * 1000);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())} UTC`;
+/** Datum + Uhrzeit in der Anzeigezeit (Lokalzeit oder UTC, siehe Einstellungen). */
+export function formatDisplayDateTime(unixSeconds: number): string {
+  return `${formatDateTime(unixSeconds)} ${tzLabel() === "UTC" ? "UTC" : ""}`.trim();
 }

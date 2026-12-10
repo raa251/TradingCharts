@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { StatsView, TradesTable } from "@/components/TradesView";
 import { api } from "@/lib/api";
-import { formatUtcDateTime } from "@/lib/format";
+import { formatDisplayDateTime } from "@/lib/format";
 import { formatMoney } from "@/lib/risk";
 import type { SavedBacktest } from "@/lib/types";
 
@@ -53,7 +53,7 @@ export function SavedBacktests({ refreshKey }: { refreshKey: number }) {
         <div>
           <div className="text-sm font-semibold">{detail.name}</div>
           <div className="text-muted">
-            {detail.symbol} · {formatUtcDateTime(detail.start_time)} → {formatUtcDateTime(detail.end_time)} UTC
+            {detail.symbol} · {formatDisplayDateTime(detail.start_time)} → {formatDisplayDateTime(detail.end_time)} UTC
           </div>
         </div>
         <StatsView stats={detail.stats} />
@@ -82,7 +82,7 @@ export function SavedBacktests({ refreshKey }: { refreshKey: number }) {
             <span className={r.stats.net_profit >= 0 ? "text-emerald-400" : "text-red-400"}>{formatMoney(r.stats.net_profit, r.currency)}</span>
           </div>
           <div className="text-muted">
-            {r.symbol} · {r.stats.trades} Trades · {formatUtcDateTime(r.start_time)} UTC
+            {r.symbol} · {r.stats.trades} Trades · {formatDisplayDateTime(r.start_time)} UTC
           </div>
         </button>
       ))}

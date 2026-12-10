@@ -1,5 +1,6 @@
+import { setTzMode } from "./timezone";
 import { describe, expect, it } from "vitest";
-import { formatPrice, formatUtcDateTime, formatUtcOffset, formatVolume } from "./format";
+import { formatPrice, formatDisplayDateTime, formatUtcOffset, formatVolume } from "./format";
 
 describe("format", () => {
   it("formatiert Preise mit Symbol-Nachkommastellen", () => {
@@ -17,7 +18,18 @@ describe("format", () => {
   });
 
   it("formatiert Zeit in UTC", () => {
-    expect(formatUtcDateTime(1_700_000_000)).toBe("2023-11-14 22:13 UTC");
+    setTzMode("utc");
+    expect(formatDisplayDateTime(1_700_000_000)).toBe("2023-11-14 22:13 UTC");
+  });
+
+  it("formatiert Zeit in Lokalzeit passend zum Geräte-Offset", () => {
+    setTzMode("local");
+    const d = new Date(1_700_000_000 * 1000);
+    const p = (n: number) => String(n).padStart(2, "0");
+    expect(formatDisplayDateTime(1_700_000_000)).toBe(
+      `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,
+    );
+    setTzMode("utc");
   });
 
   it("kürzt Volumen", () => {

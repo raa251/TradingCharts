@@ -1,5 +1,6 @@
 "use client";
 
+import { getTzMode, loadTzMode, setTzMode } from "@/lib/timezone";
 import { PREFERRED_SYMBOL, pickDefaultSymbol } from "@/lib/defaultSymbol";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chart, type ChartHandle, type LoadState } from "@/components/Chart";
@@ -88,6 +89,10 @@ export function TradingTerminal({
   const [drawTool, setDrawTool] = useState<DrawingType | null>(null);
   const [selectedDrawing, setSelectedDrawing] = useState<string | null>(null);
   const [drawToolsVisible, setDrawToolsVisible] = useState(true);
+  useEffect(() => {
+    loadTzMode();
+    setTzMode(getTzMode()); // Abonnenten (Chart) nach dem Laden benachrichtigen
+  }, []);
   useEffect(() => {
     try {
       if (localStorage.getItem("tc-draw-tools") === "0")

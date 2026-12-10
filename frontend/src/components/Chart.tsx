@@ -1,5 +1,6 @@
 "use client";
 
+import { crosshairTimeFormatter, getTzMode, subscribeTz, tickMarkFormatter } from "@/lib/timezone";
 import {
   CandlestickSeries,
   ColorType,
@@ -10,7 +11,7 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useImperativeHandle, useRef, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useSyncExternalStore, type Ref } from "react";
 import { ApiError, api } from "@/lib/api";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
@@ -104,7 +105,8 @@ const chartOptions = (t: ChartTheme) => ({
     horzLines: { color: t.gridColor, visible: t.gridVisible },
   },
   rightPriceScale: { borderColor: t.borderColor },
-  timeScale: { borderColor: t.borderColor },
+  timeScale: { borderColor: t.borderColor, tickMarkFormatter: (time: number, type: number) => tickMarkFormatter(time, type) },
+  localization: { timeFormatter: (time: number) => crosshairTimeFormatter(time) },
 });
 
 const seriesOptions = (t: ChartTheme) => ({
@@ -277,10 +279,11 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   }, []);
 
   // Darstellung (Farben, Hintergrund, Gitter) live übernehmen
+  const tzMode = useSyncExternalStore(subscribeTz, getTzMode, () => "local" as const);
   useEffect(() => {
     chartRef.current?.applyOptions(chartOptions(theme));
     seriesRef.current?.applyOptions(seriesOptions(theme));
-  }, [theme]);
+  }, [theme, tzMode]);
 
   useEffect(() => {
     linesRef.current?.setPositions(replayState?.positions ?? [], {
