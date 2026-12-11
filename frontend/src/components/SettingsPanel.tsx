@@ -16,10 +16,25 @@ interface Props {
 const sectionCls = "border-b border-border p-3";
 const h = "mb-2 text-xs font-semibold uppercase tracking-wide text-muted";
 
-function Check({ label, hint, checked, onChange }: { label: string; hint?: string; checked: boolean; onChange: (v: boolean) => void }) {
+function Check({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
   return (
     <label className="mb-2 flex cursor-pointer items-start gap-2 text-sm">
-      <input type="checkbox" className="mt-0.5 h-4 w-4" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <input
+        type="checkbox"
+        className="mt-0.5 h-4 w-4"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+      />
       <span>
         {label}
         {hint && <span className="block text-xs text-muted">{hint}</span>}
@@ -28,8 +43,15 @@ function Check({ label, hint, checked, onChange }: { label: string; hint?: strin
   );
 }
 
-export function SettingsPanel({ theme, onTheme, onResetTheme, prefs, onPrefs }: Props) {
-  const set = <K extends keyof Prefs>(k: K, v: Prefs[K]) => onPrefs({ ...prefs, [k]: v });
+export function SettingsPanel({
+  theme,
+  onTheme,
+  onResetTheme,
+  prefs,
+  onPrefs,
+}: Props) {
+  const set = <K extends keyof Prefs>(k: K, v: Prefs[K]) =>
+    onPrefs({ ...prefs, [k]: v });
   const sel = "rounded border border-border bg-bg px-2 py-1 text-sm";
   return (
     <div>
@@ -47,9 +69,29 @@ export function SettingsPanel({ theme, onTheme, onResetTheme, prefs, onPrefs }: 
           checked={prefs.pauseOnIndicator}
           onChange={(v) => set("pauseOnIndicator", v)}
         />
+        <Check
+          label="Hintergrund färben, solange ein Trade aktiv ist"
+          hint="Markiert im Chart den Zeitraum zwischen Einstieg und Ausstieg."
+          checked={prefs.tradeBg}
+          onChange={(v) => set("tradeBg", v)}
+        />
+        <label className="mb-2 flex items-center justify-between gap-2 text-sm">
+          Farbe der Trade-Markierung
+          <input
+            type="color"
+            aria-label="Farbe der Trade-Markierung"
+            value={prefs.tradeBgColor}
+            onChange={(e) => set("tradeBgColor", e.target.value)}
+            className="h-7 w-14 cursor-pointer rounded border border-border bg-bg"
+          />
+        </label>
         <label className="flex items-center justify-between gap-2 text-sm">
           Standard-Geschwindigkeit
-          <select className={sel} value={prefs.defaultSpeed} onChange={(e) => set("defaultSpeed", Number(e.target.value))}>
+          <select
+            className={sel}
+            value={prefs.defaultSpeed}
+            onChange={(e) => set("defaultSpeed", Number(e.target.value))}
+          >
             {SPEEDS.map((s) => (
               <option key={s} value={s}>
                 {s}× (Min/Sek)
@@ -62,7 +104,13 @@ export function SettingsPanel({ theme, onTheme, onResetTheme, prefs, onPrefs }: 
         <h3 className={h}>Allgemein</h3>
         <label className="flex items-center justify-between gap-2 text-sm">
           Zeitzone der Anzeige
-          <select className={sel} value={prefs.timezone} onChange={(e) => set("timezone", e.target.value === "utc" ? "utc" : "local")}>
+          <select
+            className={sel}
+            value={prefs.timezone}
+            onChange={(e) =>
+              set("timezone", e.target.value === "utc" ? "utc" : "local")
+            }
+          >
             <option value="local">Lokalzeit (Gerät)</option>
             <option value="utc">UTC</option>
           </select>
@@ -70,7 +118,11 @@ export function SettingsPanel({ theme, onTheme, onResetTheme, prefs, onPrefs }: 
       </section>
       <section aria-label="Darstellung">
         <h3 className={`${h} px-3 pt-3`}>Darstellung</h3>
-        <ChartSettings theme={theme} onChange={onTheme} onReset={onResetTheme} />
+        <ChartSettings
+          theme={theme}
+          onChange={onTheme}
+          onReset={onResetTheme}
+        />
       </section>
     </div>
   );

@@ -10,9 +10,11 @@ import type { OverallStats, SavedBacktest } from "@/lib/types";
 export function SavedBacktests({
   refreshKey,
   onResume,
+  onReview,
 }: {
   refreshKey: number;
   onResume: (id: number) => void;
+  onReview: (id: number, time: number) => void;
 }) {
   const [list, setList] = useState<SavedBacktest[] | null>(null);
   const [overall, setOverall] = useState<OverallStats[]>([]);
@@ -78,7 +80,11 @@ export function SavedBacktests({
           </div>
         </div>
         <StatsView stats={detail.stats} />
-        <TradesTable trades={detail.trades ?? []} currency={detail.currency} />
+        <TradesTable
+          trades={detail.trades ?? []}
+          currency={detail.currency}
+          onSelect={(t) => onReview(detail.id, t.entry_time)}
+        />
         <button
           type="button"
           onClick={() => onResume(detail.id)}

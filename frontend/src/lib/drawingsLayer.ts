@@ -22,7 +22,13 @@ import {
   type DrawingType,
 } from "./drawings";
 import { withAlpha } from "./indicatorRender";
-import { DEFAULT_ACCOUNT, formatMoney, positionMetrics, type Account, type ContractInfo } from "./risk";
+import {
+  DEFAULT_ACCOUNT,
+  formatMoney,
+  positionMetrics,
+  type Account,
+  type ContractInfo,
+} from "./risk";
 
 type DrawTarget = Parameters<IPrimitivePaneRenderer["draw"]>[0];
 
@@ -90,7 +96,10 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     this.cb = callbacks;
     series.attachPrimitive(this);
     container.addEventListener("pointerdown", this.onPointerDown, true);
-    container.addEventListener("touchstart", this.onTouchStart, { capture: true, passive: true });
+    container.addEventListener("touchstart", this.onTouchStart, {
+      capture: true,
+      passive: true,
+    });
     window.addEventListener("pointermove", this.onPointerMove);
     window.addEventListener("pointerup", this.onPointerUp);
     window.addEventListener("keydown", this.onKeyDown);
@@ -159,7 +168,9 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
 
   private readonly view = {
     zOrder: () => "top" as const,
-    renderer: (): IPrimitivePaneRenderer | null => ({ draw: (target) => this.draw(target) }),
+    renderer: (): IPrimitivePaneRenderer | null => ({
+      draw: (target) => this.draw(target),
+    }),
   };
 
   paneViews() {
@@ -191,7 +202,10 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     } catch {
       /* ältere API */
     }
-    return { width: this.container.clientWidth, height: this.container.clientHeight };
+    return {
+      width: this.container.clientWidth,
+      height: this.container.clientHeight,
+    };
   }
 
   private eventPx(clientX: number, clientY: number): Px | null {
@@ -237,14 +251,22 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
       case "short": {
         const c = this.toPx(d.points[2]);
         if (!c) return Infinity;
-        return distToRect(x, y, a.x, Math.min(b.y, c.y), b.x, Math.max(b.y, c.y));
+        return distToRect(
+          x,
+          y,
+          a.x,
+          Math.min(b.y, c.y),
+          b.x,
+          Math.max(b.y, c.y),
+        );
       }
     }
   }
 
   private hitDrawing(x: number, y: number): Drawing | null {
     for (let i = this.drawings.length - 1; i >= 0; i--) {
-      if (this.distance(this.drawings[i], x, y) <= HIT_PX) return this.drawings[i];
+      if (this.distance(this.drawings[i], x, y) <= HIT_PX)
+        return this.drawings[i];
     }
     return null;
   }
@@ -289,7 +311,8 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     const selected = this.drawings.find((d) => d.id === this.selectedId);
     let anchor = selected ? this.hitAnchor(selected, px.x, px.y) : null;
     if (selected && anchor === 0 && isPosition(selected.type)) anchor = null; // Einstieg: ganze Position verschieben
-    const hit = selected && anchor !== null ? selected : this.hitDrawing(px.x, px.y);
+    const hit =
+      selected && anchor !== null ? selected : this.hitDrawing(px.x, px.y);
     if (!hit) {
       if (this.selectedId) this.cb.onSelect(null);
       return; // Chart darf normal verschoben werden
@@ -324,6 +347,8 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     }
   };
 
+  private lastTap: { id: string; t: number } | null = null;
+
   private readonly onPointerUp = (): void => {
     if (!this.drag) return;
     const moved = this.dragMoved;
@@ -331,12 +356,32 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     this.drag = null;
     this.dragMoved = false;
     if (moved) this.cb.onChange(this.drawings);
-    else if (this.drawings.find((d) => d.id === id && isPosition(d.type))) this.cb.onActivate?.(id);
+    else if (this.drawings.find((d) => d.id === id && isPosition(d.type))) {
+      // Faceplate erst bei Doppelklick/Doppeltipp (zweiter Klick innerhalb von 450 ms auf dieselbe Position)
+      const now = Date.now();
+      if (
+        this.lastTap &&
+        this.lastTap.id === id &&
+        now - this.lastTap.t < 450
+      ) {
+        this.lastTap = null;
+        this.cb.onActivate?.(id);
+      } else {
+        this.lastTap = { id, t: now };
+      }
+    }
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     const el = e.target as HTMLElement | null;
-    if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA" || el.isContentEditable)) return;
+    if (
+      el &&
+      (el.tagName === "INPUT" ||
+        el.tagName === "SELECT" ||
+        el.tagName === "TEXTAREA" ||
+        el.isContentEditable)
+    )
+      return;
     if (e.key === "Escape") {
       if (this.draft.length > 0 || this.tool) {
         this.draft = [];
@@ -346,7 +391,11 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
       } else if (this.selectedId) {
         this.cb.onSelect(null);
       }
-    } else if ((e.key === "Delete" || e.key === "Backspace") && this.selectedId && !this.tool) {
+    } else if (
+      (e.key === "Delete" || e.key === "Backspace") &&
+      this.selectedId &&
+      !this.tool
+    ) {
       e.preventDefault();
       this.cb.onDelete(this.selectedId);
     }
@@ -437,24 +486,42 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
         return;
       }
     }
-    const drawing: Drawing = { id: newDrawingId(), type: tool, points, color: this.color, width: this.width, ...(text !== undefined ? { text } : {}) };
+    const drawing: Drawing = {
+      id: newDrawingId(),
+      type: tool,
+      points,
+      color: this.color,
+      width: this.width,
+      ...(text !== undefined ? { text } : {}),
+    };
     this.cb.onCreate(drawing);
     this.cb.onToolDone();
   }
 
   /** Ein Klick genügt: Ziel/Stopp mit Standardabstand (RR 2) und 20 Kerzen Breite; danach per Ziehen anpassen. */
-  private placePosition(tool: "long" | "short", px: Px, entry: DrawPoint): void {
+  private placePosition(
+    tool: "long" | "short",
+    px: Px,
+    entry: DrawPoint,
+  ): void {
     const up = tool === "long" ? -1 : 1; // Bildschirm-y wächst nach unten
     const tp = this.fromPx(px.x, px.y + up * 80);
     const sl = this.fromPx(px.x, px.y - up * 40);
     const logical = this.chart.timeScale().coordinateToLogical(px.x);
     const bars = this.getBars();
-    const right = logical === null ? null : logicalToTime(logical + 20, bars, this.getStep(), true);
+    const right =
+      logical === null
+        ? null
+        : logicalToTime(logical + 20, bars, this.getStep(), true);
     if (!tp || !sl || right === null) return;
     const drawing: Drawing = {
       id: newDrawingId(),
       type: tool,
-      points: [entry, { time: right, price: tp.price }, { time: right, price: sl.price }],
+      points: [
+        entry,
+        { time: right, price: tp.price },
+        { time: right, price: sl.price },
+      ],
       color: this.color,
       width: this.width,
     };
@@ -465,23 +532,59 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
   // ---- Rendern ---------------------------------------------------------------------------------
 
   private draw(target: DrawTarget): void {
-    const preview = this.tool && this.draft.length > 0 && this.hover ? this.previewDrawing() : null;
+    const preview =
+      this.tool && this.draft.length > 0 && this.hover
+        ? this.previewDrawing()
+        : null;
     if (this.drawings.length === 0 && !preview) return;
-    target.useBitmapCoordinateSpace(({ context: ctx, horizontalPixelRatio: hr, verticalPixelRatio: vr, bitmapSize }) => {
-      ctx.save();
-      ctx.font = `${Math.round(11 * vr)}px system-ui, sans-serif`;
-      ctx.textBaseline = "middle";
-      for (const d of this.drawings) this.drawOne(ctx, d, hr, vr, bitmapSize.width, bitmapSize.height, d.id === this.selectedId, false);
-      if (preview) this.drawOne(ctx, preview, hr, vr, bitmapSize.width, bitmapSize.height, false, true);
-      ctx.restore();
-    });
+    target.useBitmapCoordinateSpace(
+      ({
+        context: ctx,
+        horizontalPixelRatio: hr,
+        verticalPixelRatio: vr,
+        bitmapSize,
+      }) => {
+        ctx.save();
+        ctx.font = `${Math.round(11 * vr)}px system-ui, sans-serif`;
+        ctx.textBaseline = "middle";
+        for (const d of this.drawings)
+          this.drawOne(
+            ctx,
+            d,
+            hr,
+            vr,
+            bitmapSize.width,
+            bitmapSize.height,
+            d.id === this.selectedId,
+            false,
+          );
+        if (preview)
+          this.drawOne(
+            ctx,
+            preview,
+            hr,
+            vr,
+            bitmapSize.width,
+            bitmapSize.height,
+            false,
+            true,
+          );
+        ctx.restore();
+      },
+    );
   }
 
   private previewDrawing(): Drawing | null {
     if (!this.tool || !this.hover) return null;
     const first = this.draft[0];
     if (!first) return null;
-    return { id: "preview", type: this.tool, points: [first, this.hover], color: this.color, width: this.width };
+    return {
+      id: "preview",
+      type: this.tool,
+      points: [first, this.hover],
+      color: this.color,
+      width: this.width,
+    };
   }
 
   private drawOne(
@@ -522,13 +625,22 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
         const len = Math.hypot(dx, dy);
         if (len === 0) break;
         const far = (W / hr + H / vr) * 2;
-        line(X(a.x), Y(a.y), X(a.x + (dx / len) * far), Y(a.y + (dy / len) * far));
+        line(
+          X(a.x),
+          Y(a.y),
+          X(a.x + (dx / len) * far),
+          Y(a.y + (dy / len) * far),
+        );
         break;
       }
       case "hline":
         line(0, Y(a.y), W, Y(a.y));
         ctx.textAlign = "right";
-        ctx.fillText(this.series.coordinateToPrice(a.y)?.toFixed(this.priceDigits()) ?? "", W - 6 * hr, Y(a.y) - 8 * vr);
+        ctx.fillText(
+          this.series.coordinateToPrice(a.y)?.toFixed(this.priceDigits()) ?? "",
+          W - 6 * hr,
+          Y(a.y) - 8 * vr,
+        );
         break;
       case "vline":
         line(X(a.x), 0, X(a.x), H);
@@ -555,13 +667,22 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
           const next = ys[i + 1];
           if (next !== null && next !== undefined && i < levels.length - 1) {
             ctx.fillStyle = withAlpha(d.color, i % 2 === 0 ? 0.08 : 0.15);
-            ctx.fillRect(left, Math.min(Y(y), Y(next)), right - left, Math.abs(Y(next) - Y(y)));
+            ctx.fillRect(
+              left,
+              Math.min(Y(y), Y(next)),
+              right - left,
+              Math.abs(Y(next) - Y(y)),
+            );
           }
           ctx.strokeStyle = withAlpha(d.color, 0.85);
           ctx.lineWidth = Math.max(1, Math.round(vr));
           line(left, Y(y), right, Y(y));
           ctx.fillStyle = d.color;
-          ctx.fillText(`${FIB_RATIOS[i]} (${l.price.toFixed(this.priceDigits())})`, left + 4 * hr, Y(y) - 7 * vr);
+          ctx.fillText(
+            `${FIB_RATIOS[i]} (${l.price.toFixed(this.priceDigits())})`,
+            left + 4 * hr,
+            Y(y) - 7 * vr,
+          );
         });
         ctx.strokeStyle = withAlpha(d.color, 0.6);
         ctx.setLineDash([4 * hr, 3 * hr]);
@@ -596,19 +717,41 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     }
   }
 
-  private drawPosition(ctx: CanvasRenderingContext2D, d: Drawing, pts: Px[], hr: number, vr: number): void {
+  private drawPosition(
+    ctx: CanvasRenderingContext2D,
+    d: Drawing,
+    pts: Px[],
+    hr: number,
+    vr: number,
+  ): void {
     const [a, tp, sl] = pts;
-    const m = positionMetrics(d.points[0].price, d.points[1].price, d.points[2].price, this.account, this.contract);
+    const m = positionMetrics(
+      d.points[0].price,
+      d.points[1].price,
+      d.points[2].price,
+      this.account,
+      this.contract,
+    );
     const GREEN = "#26a69a";
     const RED = "#ef5350";
     const left = a.x * hr;
     const width = Math.max(1, (tp.x - a.x) * hr);
     const zone = (y1: number, y2: number, color: string) => {
       ctx.fillStyle = withAlpha(color, 0.2);
-      ctx.fillRect(left, Math.min(y1, y2) * vr, width, Math.max(1, Math.abs(y2 - y1) * vr));
+      ctx.fillRect(
+        left,
+        Math.min(y1, y2) * vr,
+        width,
+        Math.max(1, Math.abs(y2 - y1) * vr),
+      );
       ctx.strokeStyle = withAlpha(color, 0.9);
       ctx.lineWidth = Math.max(1, Math.round(vr));
-      ctx.strokeRect(left + 0.5, Math.min(y1, y2) * vr + 0.5, width, Math.max(1, Math.abs(y2 - y1) * vr));
+      ctx.strokeRect(
+        left + 0.5,
+        Math.min(y1, y2) * vr + 0.5,
+        width,
+        Math.max(1, Math.abs(y2 - y1) * vr),
+      );
     };
     zone(a.y, tp.y, GREEN);
     zone(a.y, sl.y, RED);
@@ -620,21 +763,35 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     ctx.stroke();
 
     const cur = this.account.currency;
-    const dig = (n: number, k: number) => n.toLocaleString("de-AT", { minimumFractionDigits: k, maximumFractionDigits: k });
-    const money = (v: number | null) => (v === null ? "–" : formatMoney(v, cur));
+    const dig = (n: number, k: number) =>
+      n.toLocaleString("de-AT", {
+        minimumFractionDigits: k,
+        maximumFractionDigits: k,
+      });
+    const money = (v: number | null) =>
+      v === null ? "–" : formatMoney(v, cur);
     ctx.textAlign = "left";
     ctx.fillStyle = "#ffffff";
     const tx = left + 6 * hr;
-    const line = (text: string, y: number, below: boolean) => ctx.fillText(text, tx, y * vr + (below ? 9 : -9) * vr);
+    const line = (text: string, y: number, below: boolean) =>
+      ctx.fillText(text, tx, y * vr + (below ? 9 : -9) * vr);
     const tpAbove = tp.y < a.y;
     line(`Ziel ${money(m.tpMoney)} · ${dig(m.tpPips, 1)} Pips`, tp.y, tpAbove);
-    line(m.invalid ? "Stopp auf falscher Seite" : `Stopp ${money(m.slMoney)} · ${dig(m.slPips, 1)} Pips`, sl.y, !tpAbove);
+    line(
+      m.invalid
+        ? "Stopp auf falscher Seite"
+        : `Stopp ${money(m.slMoney)} · ${dig(m.slPips, 1)} Pips`,
+      sl.y,
+      !tpAbove,
+    );
     const title = `${d.type === "long" ? "Long" : "Short"} ${m.lots === null ? "" : `${dig(m.lots, 2)} Lots · `}RR ${m.rr === null ? "–" : dig(m.rr, 2)}${m.approximate ? " (ca.)" : ""}`;
     ctx.fillText(title, tx, a.y * vr - 8 * vr);
   }
 
   private priceDigits(): number {
     const f = this.series.options().priceFormat;
-    return f.type === "price" && typeof f.precision === "number" ? f.precision : 5;
+    return f.type === "price" && typeof f.precision === "number"
+      ? f.precision
+      : 5;
   }
 }

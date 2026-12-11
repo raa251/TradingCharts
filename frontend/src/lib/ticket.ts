@@ -9,9 +9,20 @@ export interface Ticket {
   tpPips: number | null;
   /** Lotsize aus Risiko (Kontostand * Risiko%) und Stopp-Abstand berechnen */
   autoLots: boolean;
+  /** "pips": Abstände exakt wie eingegeben; "chart": Position öffnet mit Start-Abständen, SL/TP werden danach im Chart per Drag-and-drop gesetzt */
+  slTpMode: "pips" | "chart";
 }
 
-export const DEFAULT_TICKET: Ticket = { lots: 0.1, slPips: null, tpPips: null, autoLots: false };
+export const DEFAULT_TICKET: Ticket = {
+  lots: 0.1,
+  slPips: null,
+  tpPips: null,
+  autoLots: false,
+  slTpMode: "pips",
+};
+
+/** Start-Abstand (Pips) für den Chart-Modus, wenn nichts eingegeben ist */
+export const CHART_MODE_DEFAULT_SL_PIPS = 10;
 
 export interface BuiltOrder {
   side: "long" | "short";
@@ -31,17 +42,39 @@ export function buildOrder(
   riskPct: number,
 ): BuiltOrder | { error: string } {
   const dir = side === "long" ? 1 : -1;
-  const slDist = ticket.slPips && ticket.slPips > 0 ? ticket.slPips * pipSize : null;
-  const tpDist = ticket.tpPips && ticket.tpPips > 0 ? ticket.tpPips * pipSize : null;
+  const chartMode = ticket.slTpMode === "chart";
+  const slPips =
+    ticket.slPips && ticket.slPips > 0
+      ? ticket.slPips
+      : chartMode
+        ? CHART_MODE_DEFAULT_SL_PIPS
+        : null;
+  const tpPips =
+    ticket.tpPips && ticket.tpPips > 0
+      ? ticket.tpPips
+      : chartMode
+        ? slPips! * 2
+        : null;
+  const slDist = slPips === null ? null : slPips * pipSize;
+  const tpDist = tpPips === null ? null : tpPips * pipSize;
   const round = (p: number) => Number(p.toFixed(digits));
   let lots = ticket.lots;
   if (ticket.autoLots) {
-    if (slDist === null) return { error: "Für die Lotsize aus Risiko wird ein Stopp (Pips) benötigt." };
-    const auto = lotsForRisk({ balance, riskPct, currency: "" }, slDist, contract);
-    if (auto === null) return { error: "Lotsize konnte nicht berechnet werden." };
+    if (slDist === null)
+      return {
+        error: "Für die Lotsize aus Risiko wird ein Stopp (Pips) benötigt.",
+      };
+    const auto = lotsForRisk(
+      { balance, riskPct, currency: "" },
+      slDist,
+      contract,
+    );
+    if (auto === null)
+      return { error: "Lotsize konnte nicht berechnet werden." };
     lots = auto;
   }
-  if (!(lots > 0) || !Number.isFinite(lots)) return { error: "Bitte eine gültige Lotsize eingeben." };
+  if (!(lots > 0) || !Number.isFinite(lots))
+    return { error: "Bitte eine gültige Lotsize eingeben." };
   return {
     side,
     lots,

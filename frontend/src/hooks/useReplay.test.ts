@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   deleteReplay: vi.fn(),
   replayTrades: vi.fn(),
   openPosition: vi.fn(),
+  resumeBacktest: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
@@ -207,6 +208,29 @@ describe("useReplay", () => {
     );
     expect(result.current.toast).toContain("IFVG inversed");
     expect(result.current.playing).toBe(false);
+  });
+
+  it("Review-Modus: keine Schritte/Wiedergabe, bis \"Hier fortsetzen\" gedrückt wird", async () => {
+    mocks.resumeBacktest.mockResolvedValue(state({ run_id: 5 }));
+    mocks.stepReplay.mockResolvedValue({ state: state(), advanced: 1, candles: [], closed: [] });
+    mocks.replayTrades.mockResolvedValue({ trades: [], stats: {} });
+    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    await act(async () => {
+      await result.current.resume(5, { review: true, focus: 1234 });
+    });
+    expect(result.current.reviewing).toBe(true);
+    expect(result.current.focus?.time).toBe(1234);
+    act(() => result.current.setPlaying(true));
+    expect(result.current.playing).toBe(false);
+    await act(async () => {
+      await result.current.step("m1", 1);
+    });
+    expect(mocks.stepReplay).not.toHaveBeenCalled();
+    act(() => result.current.continueFromReview());
+    await act(async () => {
+      await result.current.step("m1", 1);
+    });
+    expect(mocks.stepReplay).toHaveBeenCalledTimes(1);
   });
 
   it("meldet abgelehnte Orders als Fehlertext", async () => {

@@ -1,6 +1,11 @@
 "use client";
 
-import { crosshairTimeFormatter, getTzMode, subscribeTz, tickMarkFormatter } from "@/lib/timezone";
+import {
+  crosshairTimeFormatter,
+  getTzMode,
+  subscribeTz,
+  tickMarkFormatter,
+} from "@/lib/timezone";
 import {
   CandlestickSeries,
   ColorType,
@@ -11,16 +16,34 @@ import {
   type ISeriesApi,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useImperativeHandle, useRef, useSyncExternalStore, type Ref } from "react";
+import {
+  useEffect,
+  useImperativeHandle,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Ref,
+} from "react";
 import { ApiError, api } from "@/lib/api";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
 import type { Drawing, DrawingType } from "@/lib/drawings";
-import { TradeLinesLayer, type TradeLinesCallbacks } from "@/lib/tradeLinesLayer";
+import {
+  TradeLinesLayer,
+  type TradeLinesCallbacks,
+} from "@/lib/tradeLinesLayer";
 import type { Account, ContractInfo } from "@/lib/risk";
 import { DrawingsLayer, type DrawingsCallbacks } from "@/lib/drawingsLayer";
-import type { Candle, ReplayState, ReplayTrade, IndicatorMeta, IndicatorResult, OhlcBar, Timeframe } from "@/lib/types";
+import type {
+  Candle,
+  ReplayState,
+  ReplayTrade,
+  IndicatorMeta,
+  IndicatorResult,
+  OhlcBar,
+  Timeframe,
+} from "@/lib/types";
 
 /** Ein im Chart darzustellender Indikator (Ergebnis kann noch fehlen, solange berechnet wird). */
 export interface IndicatorRenderItem {
@@ -66,13 +89,25 @@ interface Props {
   replayState?: ReplayState | null;
   replayTrades?: ReplayTrade[];
   onModifyPosition?: TradeLinesCallbacks["onModify"];
+  /** Hintergrund während eines aktiven Trades einfärben */
+  tradeBackground?: { enabled: boolean; color: string };
+  /** Chart zu diesem Zeitpunkt scrollen (n erhöhen, um erneut zu springen) */
+  focus?: { time: number; n: number } | null;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
   ref?: Ref<ChartHandle>;
 }
 
-const TF_SECONDS: Record<Timeframe, number> = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600, H4: 14400, D1: 86400 };
+const TF_SECONDS: Record<Timeframe, number> = {
+  M1: 60,
+  M5: 300,
+  M15: 900,
+  M30: 1800,
+  H1: 3600,
+  H4: 14400,
+  D1: 86400,
+};
 const INITIAL_CANDLES = 1500;
 const PAGE_CANDLES = 1000;
 const MAX_CANDLES = 50_000;
@@ -90,23 +125,41 @@ const toBar = (c: Candle): CandlestickData<UTCTimestamp> => ({
 /** Kerzenquelle: live vom Marktdaten-Endpunkt oder – im Backtest – von der Replay-Sitzung. */
 const fetchCandles = (
   replayId: string | null | undefined,
-  opts: { symbol: string; timeframe: Timeframe; count: number; before?: number },
+  opts: {
+    symbol: string;
+    timeframe: Timeframe;
+    count: number;
+    before?: number;
+  },
   signal?: AbortSignal,
 ) =>
   replayId
-    ? api.replayCandles(replayId, { timeframe: opts.timeframe, count: opts.count, before: opts.before }, signal)
+    ? api.replayCandles(
+        replayId,
+        { timeframe: opts.timeframe, count: opts.count, before: opts.before },
+        signal,
+      )
     : api.candles(opts, signal);
 
 /** Optionen des Charts und der Kerzenserie, abgeleitet aus der Benutzer-Darstellung. */
 const chartOptions = (t: ChartTheme) => ({
-  layout: { background: { type: ColorType.Solid, color: t.background }, textColor: t.textColor },
+  layout: {
+    background: { type: ColorType.Solid, color: t.background },
+    textColor: t.textColor,
+  },
   grid: {
     vertLines: { color: t.gridColor, visible: t.gridVisible },
     horzLines: { color: t.gridColor, visible: t.gridVisible },
   },
   rightPriceScale: { borderColor: t.borderColor },
-  timeScale: { borderColor: t.borderColor, tickMarkFormatter: (time: number, type: number) => tickMarkFormatter(time, type) },
-  localization: { timeFormatter: (time: number) => crosshairTimeFormatter(time) },
+  timeScale: {
+    borderColor: t.borderColor,
+    tickMarkFormatter: (time: number, type: number) =>
+      tickMarkFormatter(time, type),
+  },
+  localization: {
+    timeFormatter: (time: number) => crosshairTimeFormatter(time),
+  },
 });
 
 const seriesOptions = (t: ChartTheme) => ({
@@ -118,8 +171,72 @@ const seriesOptions = (t: ChartTheme) => ({
   wickDownColor: t.wickDownColor,
 });
 
-export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme, replayId, drawings, drawTool, selectedDrawingId, drawStyle, contract, account, drawingCallbacks, replayState, replayTrades, onModifyPosition, onHover, onLastCandle, onLoadState, ref }: Props) {
+export function Chart({
+  symbol,
+  timeframe,
+  digits,
+  reloadKey,
+  indicators,
+  theme,
+  replayId,
+  drawings,
+  drawTool,
+  selectedDrawingId,
+  drawStyle,
+  contract,
+  account,
+  drawingCallbacks,
+  replayState,
+  replayTrades,
+  onModifyPosition,
+  tradeBackground,
+  focus,
+  onHover,
+  onLastCandle,
+  onLoadState,
+  ref,
+}: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [autoScale, setAutoScale] = useState(true);
+  const autoScaleRef = useRef(true);
+  const changeAutoScale = (on: boolean) => {
+    autoScaleRef.current = on;
+    setAutoScale(on);
+    chartRef.current?.priceScale("right").applyOptions({ autoScale: on });
+    try {
+      localStorage.setItem("tc-autoscale", on ? "1" : "0");
+    } catch {
+      /* ignorieren */
+    }
+  };
+  useEffect(() => {
+    try {
+      if (localStorage.getItem("tc-autoscale") === "0") {
+        autoScaleRef.current = false;
+        setAutoScale(false);
+        chartRef.current
+          ?.priceScale("right")
+          .applyOptions({ autoScale: false });
+      }
+    } catch {
+      /* ignorieren */
+    }
+    // Manuelles Ziehen/Zoomen der Preisskala schaltet die Automatik in der Bibliothek ab -> Checkbox nachziehen
+    const el = containerRef.current;
+    const sync = () => {
+      const on = chartRef.current?.priceScale("right").options().autoScale;
+      if (on !== undefined && on !== autoScaleRef.current) {
+        autoScaleRef.current = on;
+        setAutoScale(on);
+      }
+    };
+    el?.addEventListener("pointerup", sync);
+    el?.addEventListener("wheel", sync, { passive: true });
+    return () => {
+      el?.removeEventListener("pointerup", sync);
+      el?.removeEventListener("wheel", sync);
+    };
+  }, []);
   const chartRef = useRef<IChartApi | null>(null);
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const layersRef = useRef<IndicatorLayers | null>(null);
@@ -157,7 +274,12 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     if (mode === "replace-all") series.setData(list.map(toBar));
     else series.update(toBar(candle));
     callbacks.current.onLastCandle(list[list.length - 1] ?? null);
-    if (wasEmpty) callbacks.current.onLoadState({ loading: false, error: null, retryable: false });
+    if (wasEmpty)
+      callbacks.current.onLoadState({
+        loading: false,
+        error: null,
+        retryable: false,
+      });
   };
 
   useImperativeHandle(
@@ -183,7 +305,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     const first = candlesRef.current[0];
     const { symbol: sym, timeframe: tf } = current.current;
     if (!chart || !series || !first || !sym) return;
-    if (loadingMoreRef.current || noMoreRef.current || !loadedRef.current) return;
+    if (loadingMoreRef.current || noMoreRef.current || !loadedRef.current)
+      return;
     if (candlesRef.current.length >= MAX_CANDLES) {
       noMoreRef.current = true;
       return;
@@ -191,14 +314,26 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     const requestId = requestRef.current;
     loadingMoreRef.current = true;
     try {
-      const res = await fetchCandles(replayRef.current, { symbol: sym, timeframe: tf, count: PAGE_CANDLES, before: first.time });
+      const res = await fetchCandles(replayRef.current, {
+        symbol: sym,
+        timeframe: tf,
+        count: PAGE_CANDLES,
+        before: first.time,
+      });
       if (requestId !== requestRef.current) return;
       const added = prependOlder(candlesRef.current, res.candles);
-      if (added === 0 || res.candles.length < PAGE_CANDLES) noMoreRef.current = true;
+      if (added === 0 || res.candles.length < PAGE_CANDLES)
+        noMoreRef.current = true;
       if (added > 0) {
         const range = chart.timeScale().getVisibleLogicalRange();
         series.setData(candlesRef.current.map(toBar));
-        if (range) chart.timeScale().setVisibleLogicalRange({ from: range.from + added, to: range.to + added });
+        if (range)
+          chart
+            .timeScale()
+            .setVisibleLogicalRange({
+              from: range.from + added,
+              to: range.to + added,
+            });
       }
     } catch {
       /* nächster Scroll versucht es erneut */
@@ -218,13 +353,26 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
       // Das TradingView-Logo ist abgeschaltet; der Lizenzhinweis steht im Darstellungs-Panel.
       layout: { ...base.layout, fontSize: 12, attributionLogo: false },
       crosshair: { mode: CrosshairMode.Normal },
-      rightPriceScale: { ...base.rightPriceScale, scaleMargins: { top: 0.1, bottom: 0.08 } },
-      timeScale: { ...base.timeScale, timeVisible: true, secondsVisible: false, rightOffset: 8 },
+      rightPriceScale: {
+        ...base.rightPriceScale,
+        scaleMargins: { top: 0.1, bottom: 0.08 },
+      },
+      timeScale: {
+        ...base.timeScale,
+        timeVisible: true,
+        secondsVisible: false,
+        rightOffset: 8,
+      },
     });
-    const series = chart.addSeries(CandlestickSeries, seriesOptions(themeRef.current));
+    const series = chart.addSeries(
+      CandlestickSeries,
+      seriesOptions(themeRef.current),
+    );
     chartRef.current = chart;
     seriesRef.current = series;
-    layersRef.current = new IndicatorLayers(chart, series, () => candlesRef.current.map((c) => c.time));
+    layersRef.current = new IndicatorLayers(chart, series, () =>
+      candlesRef.current.map((c) => c.time),
+    );
     // Handelslinien zuerst anlegen: ihre Ereignisse haben Vorrang vor der Zeichen-Ebene
     linesRef.current = new TradeLinesLayer(
       chart,
@@ -244,7 +392,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     );
 
     chart.subscribeCrosshairMove((param) => {
-      const data = param.seriesData.get(series) as CandlestickData<UTCTimestamp> | undefined;
+      const data = param.seriesData.get(series) as
+        CandlestickData<UTCTimestamp> | undefined;
       if (!data || param.time === undefined) {
         callbacks.current.onHover(null);
         return;
@@ -259,7 +408,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     });
 
     chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
-      if (range && loadedRef.current && range.from < LOAD_MORE_THRESHOLD) void loadOlder();
+      if (range && loadedRef.current && range.from < LOAD_MORE_THRESHOLD)
+        void loadOlder();
     });
 
     return () => {
@@ -279,7 +429,11 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   }, []);
 
   // Darstellung (Farben, Hintergrund, Gitter) live übernehmen
-  const tzMode = useSyncExternalStore(subscribeTz, getTzMode, () => "local" as const);
+  const tzMode = useSyncExternalStore(
+    subscribeTz,
+    getTzMode,
+    () => "local" as const,
+  );
   useEffect(() => {
     chartRef.current?.applyOptions(chartOptions(theme));
     seriesRef.current?.applyOptions(seriesOptions(theme));
@@ -294,7 +448,49 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     });
   }, [replayState]);
 
-  useEffect(() => linesRef.current?.setTrades(replayTrades ?? []), [replayTrades]);
+  useEffect(
+    () => linesRef.current?.setTrades(replayTrades ?? []),
+    [replayTrades],
+  );
+  const bgEnabled = tradeBackground?.enabled ?? false;
+  const bgColor = tradeBackground?.color ?? "#2962ff";
+  useEffect(
+    () => linesRef.current?.setBackground(bgEnabled, bgColor),
+    [bgEnabled, bgColor],
+  );
+
+  // Zu einem Zeitpunkt springen (Trade angeklickt); fehlende ältere Kerzen werden nachgeladen
+  const focusRef = useRef<{ time: number; n: number } | null>(null);
+  const focusBusy = useRef(false);
+  const tryFocus = async () => {
+    const target = focusRef.current;
+    const chart = chartRef.current;
+    if (!target || !chart || !loadedRef.current || focusBusy.current) return;
+    focusBusy.current = true;
+    try {
+      for (let i = 0; i < 40; i++) {
+        const first = candlesRef.current[0];
+        if (!first || first.time <= target.time || noMoreRef.current) break;
+        await loadOlder();
+      }
+      const list = candlesRef.current;
+      if (list.length === 0 || focusRef.current !== target) return;
+      let idx = list.findIndex((c) => c.time > target.time) - 1;
+      if (idx < 0)
+        idx = list[list.length - 1].time <= target.time ? list.length - 1 : 0;
+      chart
+        .timeScale()
+        .setVisibleLogicalRange({ from: idx - 60, to: idx + 40 });
+      focusRef.current = null;
+    } finally {
+      focusBusy.current = false;
+    }
+  };
+  useEffect(() => {
+    focusRef.current = focus ?? null;
+    void tryFocus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus]);
 
   // Zeichnungen und Werkzeug an die Zeichen-Ebene weitergeben
   useEffect(() => {
@@ -302,9 +498,18 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
   }, [drawingCallbacks]);
   useEffect(() => drawRef.current?.setDrawings(drawings), [drawings]);
   useEffect(() => drawRef.current?.setTool(drawTool), [drawTool]);
-  useEffect(() => drawRef.current?.setSelected(selectedDrawingId), [selectedDrawingId]);
-  useEffect(() => drawRef.current?.setContext(contract, account), [contract, account]);
-  useEffect(() => drawRef.current?.setStyle(drawStyle.color, drawStyle.width), [drawStyle]);
+  useEffect(
+    () => drawRef.current?.setSelected(selectedDrawingId),
+    [selectedDrawingId],
+  );
+  useEffect(
+    () => drawRef.current?.setContext(contract, account),
+    [contract, account],
+  );
+  useEffect(
+    () => drawRef.current?.setStyle(drawStyle.color, drawStyle.width),
+    [drawStyle],
+  );
 
   // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
   useEffect(() => {
@@ -312,13 +517,18 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     if (!layers) return;
     const shown = indicators.filter((i) => i.visible && i.result);
     layers.retain(new Set(shown.map((i) => i.uid)));
-    for (const item of shown) layers.set(item.uid, item.meta, item.result as IndicatorResult);
+    for (const item of shown)
+      layers.set(item.uid, item.meta, item.result as IndicatorResult);
   }, [indicators]);
 
   // Preisformat folgt den Nachkommastellen des Symbols
   useEffect(() => {
     seriesRef.current?.applyOptions({
-      priceFormat: { type: "price", precision: digits, minMove: 1 / 10 ** digits },
+      priceFormat: {
+        type: "price",
+        precision: digits,
+        minMove: 1 / 10 ** digits,
+      },
     });
   }, [digits]);
 
@@ -340,15 +550,25 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
       noMoreRef.current = false;
       candlesRef.current = [];
       series.setData([]);
-      chart.priceScale("right").applyOptions({ autoScale: true });
+      chart
+        .priceScale("right")
+        .applyOptions({ autoScale: autoScaleRef.current });
       callbacks.current.onLastCandle(null);
       callbacks.current.onHover(null);
     }
-    callbacks.current.onLoadState({ loading: true, error: null, retryable: false });
+    callbacks.current.onLoadState({
+      loading: true,
+      error: null,
+      retryable: false,
+    });
 
     (async () => {
       try {
-        const res = await fetchCandles(replayId, { symbol, timeframe, count: INITIAL_CANDLES }, controller.signal);
+        const res = await fetchCandles(
+          replayId,
+          { symbol, timeframe, count: INITIAL_CANDLES },
+          controller.signal,
+        );
         if (requestId !== requestRef.current) return;
         const list = res.candles;
         candlesRef.current = list;
@@ -359,14 +579,22 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
 
         if (isNewView && list.length > 0) {
           const n = list.length;
-          chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - VISIBLE_BARS), to: n + 8 });
+          chart
+            .timeScale()
+            .setVisibleLogicalRange({
+              from: Math.max(0, n - VISIBLE_BARS),
+              to: n + 8,
+            });
         }
 
         const pending = pendingRef.current;
         pendingRef.current = [];
         for (const candle of pending) applyLive(candle);
 
-        callbacks.current.onLastCandle(candlesRef.current[candlesRef.current.length - 1] ?? null);
+        callbacks.current.onLastCandle(
+          candlesRef.current[candlesRef.current.length - 1] ?? null,
+        );
+        void tryFocus();
         callbacks.current.onLoadState({
           loading: false,
           error:
@@ -376,7 +604,8 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
           retryable: false,
         });
       } catch (error) {
-        if (controller.signal.aborted || requestId !== requestRef.current) return;
+        if (controller.signal.aborted || requestId !== requestRef.current)
+          return;
         const apiError = error instanceof ApiError ? error : null;
         callbacks.current.onLoadState({
           loading: false,
@@ -390,5 +619,25 @@ export function Chart({ symbol, timeframe, digits, reloadKey, indicators, theme,
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [symbol, timeframe, reloadKey, replayId]);
 
-  return <div ref={containerRef} className="absolute inset-0" data-testid="chart" />;
+  return (
+    <>
+      <div
+        ref={containerRef}
+        className="absolute inset-0"
+        data-testid="chart"
+      />
+      <label
+        className="absolute bottom-0.5 right-1 z-10 flex h-5 cursor-pointer items-center gap-1 rounded bg-panel/80 px-1 text-[10px] text-muted hover:text-text"
+        title="Preisskala automatisch an die sichtbaren Kerzen anpassen"
+      >
+        <input
+          type="checkbox"
+          className="h-3 w-3"
+          checked={autoScale}
+          onChange={(e) => changeAutoScale(e.target.checked)}
+        />
+        Auto
+      </label>
+    </>
+  );
 }

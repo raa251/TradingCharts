@@ -55,6 +55,16 @@ export function useReplay({
   } | null>(null);
   const [rewindCount, setRewindCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  // Review-Modus: gespeicherten Backtest ansehen, ohne ihn fortzusetzen (Schritte/Handel gesperrt)
+  const [reviewing, setReviewing] = useState(false);
+  const reviewRef = useRef(false);
+  reviewRef.current = reviewing;
+  // Sprung des Charts zu einem Zeitpunkt (Trade anklicken); n erzwingt erneutes Springen zur selben Zeit
+  const [focus, setFocus] = useState<{ time: number; n: number } | null>(null);
+  const focusTime = useCallback(
+    (time: number) => setFocus((f) => ({ time, n: (f?.n ?? 0) + 1 })),
+    [],
+  );
 
   const idRef = useRef<string | null>(null);
   const timeframeRef = useRef(timeframe);
@@ -117,6 +127,7 @@ export function useReplay({
         if (previous) api.deleteReplay(previous).catch(() => {});
         remember(s.id);
         setPlaying(false);
+        setReviewing(false);
         setState(s);
         return true;
       } catch (e) {
@@ -129,26 +140,35 @@ export function useReplay({
     [],
   );
 
-  const resume = useCallback(async (runId: number): Promise<boolean> => {
-    setBusy(true);
-    setError(null);
-    try {
-      const previous = idRef.current;
-      const s = await api.resumeBacktest(runId);
-      if (previous) api.deleteReplay(previous).catch(() => {});
-      remember(s.id);
-      setPlaying(false);
-      setState(s);
-      return true;
-    } catch (e) {
-      setError(message(e, "Backtest konnte nicht fortgesetzt werden"));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  }, []);
+  const resume = useCallback(
+    async (
+      runId: number,
+      opts?: { review?: boolean; focus?: number },
+    ): Promise<boolean> => {
+      setBusy(true);
+      setError(null);
+      try {
+        const previous = idRef.current;
+        const s = await api.resumeBacktest(runId);
+        if (previous) api.deleteReplay(previous).catch(() => {});
+        remember(s.id);
+        setPlaying(false);
+        setState(s);
+        setReviewing(opts?.review === true);
+        if (opts?.focus !== undefined) focusTime(opts.focus);
+        return true;
+      } catch (e) {
+        setError(message(e, "Backtest konnte nicht fortgesetzt werden"));
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [],
+  );
 
   const stop = useCallback(() => {
+    setReviewing(false);
     const id = idRef.current;
     remember(null);
     setPlaying(false);
@@ -159,7 +179,7 @@ export function useReplay({
 
   const step = useCallback(async (unit: "m1" | "candle", steps = 1) => {
     const id = idRef.current;
-    if (!id || stepping.current) return null;
+    if (!id || stepping.current || reviewRef.current) return null;
     stepping.current = true;
     const requestedTf = timeframeRef.current;
     try {
@@ -211,7 +231,7 @@ export function useReplay({
   /** Zurückspringen (−1 Min / −1 Kerze); der Chart lädt die Kerzen danach neu (rewindCount). */
   const rewind = useCallback(async (unit: "m1" | "candle", steps = 1) => {
     const id = idRef.current;
-    if (!id || stepping.current) return null;
+    if (!id || stepping.current || reviewRef.current) return null;
     stepping.current = true;
     setPlaying(false);
     setError(null);
@@ -276,6 +296,10 @@ export function useReplay({
     async <T>(fn: (id: string) => Promise<T>): Promise<T | null> => {
       const id = idRef.current;
       if (!id) return null;
+      if (reviewRef.current) {
+        setError("Review-Modus: erst „Hier fortsetzen“ drücken.");
+        return null;
+      }
       setError(null);
       try {
         const res = await fn(id);
@@ -354,7 +378,13 @@ export function useReplay({
     toast,
     tradesInfo,
     setSpeed,
-    setPlaying,
+    setPlaying: (v: boolean) => {
+      if (!reviewRef.current) setPlaying(v);
+    },
+    reviewing,
+    continueFromReview: () => setReviewing(false),
+    focus,
+    focusTime,
     start,
     resume,
     stop,

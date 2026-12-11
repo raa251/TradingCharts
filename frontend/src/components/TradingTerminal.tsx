@@ -417,12 +417,14 @@ export function TradingTerminal({
               ind.items.length || undefined,
             )}
             {panelButton("alerts", "🔔 Alarme")}
-            {panelButton("appearance", "⚙ Einstellungen")}
             {panelButton("backtest", "⏪ Backtest")}
           </div>
           <div className="ml-auto flex items-center gap-3 md:gap-5">
             <PriceBox tick={replayActive ? null : tick} digits={digits} />
             <StatusBadge wsState={wsState} status={status} />
+            <div className="hidden md:block">
+              {panelButton("appearance", "⚙ Einstellungen")}
+            </div>
             {authEnabled && (
               <button
                 type="button"
@@ -472,6 +474,11 @@ export function TradingTerminal({
             replayId={replayId}
             replayState={replay.state}
             replayTrades={replay.tradesInfo?.trades}
+            focus={replay.focus}
+            tradeBackground={{
+              enabled: prefs.tradeBg,
+              color: prefs.tradeBgColor,
+            }}
             onModifyPosition={(pid, field, price) =>
               void replay.modifyPosition(pid, { [field]: price })
             }
@@ -544,7 +551,8 @@ export function TradingTerminal({
               onStep={(unit) => void replay.step(unit, 1)}
               onRewind={(unit) => void replay.rewind(unit, 1)}
               onStop={replay.stop}
-              onOrder={placeOrder}
+              review={replay.reviewing}
+              onContinue={replay.continueFromReview}
               toast={replay.toast}
             />
           )}
