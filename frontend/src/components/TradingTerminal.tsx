@@ -393,7 +393,7 @@ export function TradingTerminal({
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="shrink-0 border-b border-border bg-panel">
+      <header className="shrink-0 border-b border-border bg-panel pt-[env(safe-area-inset-top)]">
         <div className="flex h-11 items-center gap-2 px-3 md:h-12">
           <span className="mr-1 hidden text-sm font-bold tracking-tight text-accent sm:inline">
             TradingCharts

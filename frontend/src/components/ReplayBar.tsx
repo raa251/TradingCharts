@@ -2,7 +2,7 @@
 
 import { useEffect } from "react";
 import { formatDisplayDateTime } from "@/lib/format";
-import { SPEEDS } from "@/lib/replay";
+import { SPEEDS, nextSpeed } from "@/lib/replay";
 import type { ReplayState, Timeframe } from "@/lib/types";
 
 interface Props {
@@ -55,14 +55,17 @@ export function ReplayBar({
       } else if (e.key === "ArrowRight") {
         e.preventDefault();
         onStep("candle");
-      } else if (e.key === " " && !state.ended && !review) {
+      } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault();
+        onSpeed(nextSpeed(speed, e.key === "ArrowUp" ? 1 : -1));
+      } else if ((e.key === "p" || e.key === "P" || e.key === " ") && !state.ended && !review) {
         e.preventDefault();
         onPlaying(!playing);
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [onStep, onRewind, onPlaying, playing, state.ended, review]);
+  }, [onStep, onRewind, onPlaying, onSpeed, speed, playing, state.ended, review]);
 
   const btn = "rounded px-2 py-1 text-xs hover:bg-hover disabled:opacity-40";
   return (

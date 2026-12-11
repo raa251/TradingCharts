@@ -249,10 +249,11 @@ class SmcScalerIndicator(Indicator):
             subs, sub_sec = sub_candles(c)
 
             def emit(enabled: bool, label: str, price: float) -> None:
-                pause = bool(p.get(f"pause_{_PAUSE_KEY[label]}", False))
+                in_session = _session_ok(c.time, p["session_start"], p["session_end"], tz)
+                # Pause nur innerhalb der eingestellten Uhrzeit (wie die Alarme)
+                pause = bool(p.get(f"pause_{_PAUSE_KEY[label]}", False)) and in_session
                 if not enabled and not pause:
                     return
-                in_session = _session_ok(c.time, p["session_start"], p["session_end"], tz)
                 direction = "LONG" if active_long else "SHORT"
                 # Ist nur die Backtest-Pause aktiv (Alarm aus), bleibt der Marker ein reiner Hinweis ohne Alarm.
                 kind = ("buy" if active_long else "sell") if in_session and enabled else "info"

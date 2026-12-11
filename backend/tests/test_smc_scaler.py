@@ -198,3 +198,10 @@ def test_pause_works_with_alert_off_and_invalid_color_rejected(indicator: Indica
     assert by["LONG IFVG touched"].pause
     with pytest.raises(ValueError):
         indicator.resolve_params({"color_ifvg": "rot"})
+
+
+def test_pause_not_triggered_outside_session_hours(indicator: Indicator):
+    t0 = utc(10)  # Szenario um 10 Uhr UTC
+    res = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC",
+              session_start=12, session_end=20)
+    assert res.markers and not any(m.pause for m in res.markers)

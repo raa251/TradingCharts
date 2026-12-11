@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { beforeEach } from "vitest";
-import { baseSymbol, dateDaysAgo, defaultSaveName, randomBounds, stepPlan } from "./replay";
+import { SPEEDS, nextSpeed, baseSymbol, dateDaysAgo, defaultSaveName, randomBounds, stepPlan } from "./replay";
 import { parseWallTime as parseUtcInput, setTzMode } from "./timezone";
 
 beforeEach(() => setTzMode("utc")); // deterministisch, unabhängig von der Zeitzone des Testrechners
@@ -66,5 +66,15 @@ describe("defaultSaveName", () => {
     expect(defaultSaveName("XAUUSD.cash", a, b)).toBe("XAUUSD_2026_11_10_2026_11_12");
     expect(baseSymbol("EURUSD")).toBe("EURUSD");
     expect(baseSymbol("US30.cash")).toBe("US30");
+  });
+});
+
+describe("nextSpeed", () => {
+  it("steigt und fällt entlang SPEEDS und bleibt an den Enden", () => {
+    const up = nextSpeed(SPEEDS[0], 1);
+    expect(up).toBeGreaterThan(SPEEDS[0]);
+    expect(nextSpeed(up, -1)).toBe(SPEEDS[0]);
+    expect(nextSpeed(SPEEDS[0], -1)).toBe(SPEEDS[0]);
+    expect(nextSpeed(SPEEDS[SPEEDS.length - 1], 1)).toBe(SPEEDS[SPEEDS.length - 1]);
   });
 });

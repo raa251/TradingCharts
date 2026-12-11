@@ -56,3 +56,10 @@ export function describeClosed(t: ReplayTrade, currency: string): string {
   const money = `${sign}${Math.abs(t.pnl).toLocaleString("de-AT", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`.trim();
   return `${REASON_TEXT[t.exit_reason]}: ${t.side === "long" ? "Long" : "Short"} ${money}`;
 }
+
+/** Nächste/vorherige Wiedergabegeschwindigkeit aus SPEEDS (bleibt an den Enden stehen). */
+export function nextSpeed(current: number, dir: 1 | -1): number {
+  const list = [...SPEEDS].sort((a, b) => a - b);
+  if (dir === 1) return list.find((s) => s > current) ?? list[list.length - 1];
+  return [...list].reverse().find((s) => s < current) ?? list[0];
+}
