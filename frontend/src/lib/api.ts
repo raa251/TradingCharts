@@ -290,6 +290,10 @@ export const api = {
     request<ReplayState>(`/api/backtests/${id}/resume`, { method: "POST" }),
   backtestSummary: () => request<OverallStats[]>("/api/backtests/summary"),
   savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
+  deleteReplayTrade: (id: string, tradeId: string) =>
+    request<ReplayTrades>(`/api/replay/${encodeURIComponent(id)}/trades/${encodeURIComponent(tradeId)}`, { method: "DELETE" }),
+  deleteSavedTrade: (id: number, tradeId: string) =>
+    request<SavedBacktest>(`/api/backtests/${id}/trades/${encodeURIComponent(tradeId)}`, { method: "DELETE" }),
   deleteSavedBacktest: (id: number) =>
     request<void>(`/api/backtests/${id}`, { method: "DELETE" }),
   deleteReplay: (id: string) =>

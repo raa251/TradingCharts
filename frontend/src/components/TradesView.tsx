@@ -78,10 +78,12 @@ export function TradesTable({
   trades,
   currency,
   onSelect,
+  onDelete,
 }: {
   trades: ReplayTrade[];
   currency: string;
   onSelect?: (t: ReplayTrade) => void;
+  onDelete?: (t: ReplayTrade) => void;
 }) {
   if (trades.length === 0)
     return (
@@ -101,6 +103,7 @@ export function TradesTable({
             <th className="pr-2 text-right">Pips</th>
             <th className="pr-2 text-right">P/L ({currency})</th>
             <th className="text-right">R</th>
+            {onDelete && <th />}
           </tr>
         </thead>
         <tbody>
@@ -138,6 +141,22 @@ export function TradesTable({
                 {num(t.pnl)}
               </td>
               <td className="text-right">{num(t.r_multiple)}</td>
+              {onDelete && (
+                <td className="pl-2 text-right">
+                  <button
+                    type="button"
+                    aria-label="Trade löschen"
+                    title="Trade löschen"
+                    className="rounded px-1 text-muted hover:bg-hover hover:text-red-400"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      if (window.confirm("Diesen Trade aus dem Backtest löschen?")) onDelete(t);
+                    }}
+                  >
+                    ✕
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>

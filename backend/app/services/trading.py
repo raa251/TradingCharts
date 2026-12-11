@@ -127,6 +127,12 @@ class Trader:
         self.trades: list[Trade] = []
         self._seq = 0
 
+    def delete_trade(self, trade_id: str) -> bool:
+        """Abgeschlossenen Trade aus der Liste entfernen (Statistik wird neu berechnet)."""
+        before = len(self.trades)
+        self.trades = [t for t in self.trades if t.id != trade_id]
+        return len(self.trades) != before
+
     def preload(self, trades: list[Trade], initial_balance: float) -> None:
         """Gespeicherte Trades übernehmen (Fortsetzen einer Sitzung); es sind keine Positionen offen."""
         self.initial_balance = initial_balance
@@ -251,41 +257,45 @@ class Trader:
 
     # -- Statistik ------------------------------------------------------------------------
     def stats(self) -> Stats:
-        t = self.trades
-        wins = [x.pnl for x in t if x.pnl > 0]
-        losses = [x.pnl for x in t if x.pnl < 0]
-        net = sum(x.pnl for x in t)
-        gp, gl = sum(wins), -sum(losses)
-        equity = peak = self.initial_balance
-        max_dd = max_dd_pct = 0.0
-        for x in t:
-            equity += x.pnl
-            peak = max(peak, equity)
-            dd = peak - equity
-            if dd > max_dd:
-                max_dd, max_dd_pct = dd, (dd / peak * 100 if peak > 0 else 0.0)
-        rs = [x.r_multiple for x in t if x.r_multiple is not None]
-        n = len(t)
-        return Stats(
-            initial_balance=self.initial_balance,
-            final_balance=self.initial_balance + net,
-            currency=self.spec.currency,
-            trades=n,
-            wins=len(wins),
-            losses=len(losses),
-            win_rate=(len(wins) / n) if n else None,
-            net_profit=net,
-            gross_profit=gp,
-            gross_loss=gl,
-            profit_factor=(gp / gl) if gl > 0 else None,
-            avg_win=(gp / len(wins)) if wins else None,
-            avg_loss=(-gl / len(losses)) if losses else None,
-            expectancy=(net / n) if n else None,
-            best_trade=max((x.pnl for x in t), default=None),
-            worst_trade=min((x.pnl for x in t), default=None),
-            avg_r=(sum(rs) / len(rs)) if rs else None,
-            max_drawdown=max_dd,
-            max_drawdown_pct=max_dd_pct,
-            total_pips=sum(x.pips for x in t),
-            approximate=self.spec.approximate,
-        )
+        return compute_stats(self.trades, self.initial_balance, self.spec.currency, self.spec.approximate)
+
+
+def compute_stats(trades: list[Trade], initial_balance: float, currency: str, approximate: bool = False) -> Stats:
+    t = trades
+    wins = [x.pnl for x in t if x.pnl > 0]
+    losses = [x.pnl for x in t if x.pnl < 0]
+    net = sum(x.pnl for x in t)
+    gp, gl = sum(wins), -sum(losses)
+    equity = peak = initial_balance
+    max_dd = max_dd_pct = 0.0
+    for x in t:
+        equity += x.pnl
+        peak = max(peak, equity)
+        dd = peak - equity
+        if dd > max_dd:
+            max_dd, max_dd_pct = dd, (dd / peak * 100 if peak > 0 else 0.0)
+    rs = [x.r_multiple for x in t if x.r_multiple is not None]
+    n = len(t)
+    return Stats(
+        initial_balance=initial_balance,
+        final_balance=initial_balance + net,
+        currency=currency,
+        trades=n,
+        wins=len(wins),
+        losses=len(losses),
+        win_rate=(len(wins) / n) if n else None,
+        net_profit=net,
+        gross_profit=gp,
+        gross_loss=gl,
+        profit_factor=(gp / gl) if gl > 0 else None,
+        avg_win=(gp / len(wins)) if wins else None,
+        avg_loss=(-gl / len(losses)) if losses else None,
+        expectancy=(net / n) if n else None,
+        best_trade=max((x.pnl for x in t), default=None),
+        worst_trade=min((x.pnl for x in t), default=None),
+        avg_r=(sum(rs) / len(rs)) if rs else None,
+        max_drawdown=max_dd,
+        max_drawdown_pct=max_dd_pct,
+        total_pips=sum(x.pips for x in t),
+        approximate=approximate,
+    )

@@ -22,7 +22,7 @@ from app.errors import InvalidOrder, ReplayNotFound
 from app.indicators.base import IndicatorResult
 from app.models import CandlesResponse, Timeframe
 from app.services.replay import PauseEvent, ReplayService, ReplayState, StepResult
-from app.services.trading import Position, Stats, Trade
+from app.services.trading import Position, Stats, Trade, compute_stats
 
 logger = logging.getLogger(__name__)
 
@@ -251,6 +251,17 @@ async def get_trades(replay_id: str, request: Request, user: AuthUser = Depends(
         return _trades_response(session)
 
 
+@router.delete("/{replay_id}/trades/{trade_id}", response_model=TradesResponse)
+async def delete_trade(
+    replay_id: str, trade_id: str, request: Request, user: AuthUser = Depends(require_user)
+) -> TradesResponse:
+    session = _service(request).get(user.id, replay_id)
+    async with session.lock:
+        if not session.trader.delete_trade(trade_id):
+            raise ReplayNotFound("Trade nicht gefunden")
+        return _trades_response(session)
+
+
 @router.post("/{replay_id}/account", response_model=TradesResponse)
 async def set_account(
     replay_id: str, body: AccountRequest, request: Request, user: AuthUser = Depends(require_user)
@@ -423,6 +434,21 @@ async def resume_saved(
         run_id=row.id,
     )
     return session.state()
+
+
+@saved_router.delete("/{run_id}/trades/{trade_id}", response_model=SavedRun)
+def delete_saved_trade(
+    run_id: int, trade_id: str, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)
+) -> SavedRun:
+    row = _row(db, user, run_id)
+    trades = [Trade(**t) for t in row.trades]
+    kept = [t for t in trades if t.id != trade_id]
+    if len(kept) == len(trades):
+        raise ReplayNotFound("Trade nicht gefunden")
+    row.trades = [t.model_dump(mode="json") for t in kept]
+    row.stats = compute_stats(kept, row.initial_balance, row.currency, Stats(**row.stats).approximate).model_dump(mode="json")
+    db.flush()
+    return _saved(row, True)  # type: ignore[return-value]
 
 
 @saved_router.delete("/{run_id}", status_code=204)

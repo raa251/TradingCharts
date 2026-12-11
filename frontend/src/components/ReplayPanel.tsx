@@ -547,7 +547,7 @@ function TradesTab({
       <TradesTable
         trades={info?.trades ?? []}
         currency={state.currency}
-        onSelect={(t) => replay.focusTime(t.entry_time)}
+        onSelect={(t) => replay.focusTime(t.entry_time)} onDelete={(t) => void replay.deleteTrade(t.id)}
       />
       <section className="space-y-2 border-t border-border pt-3">
         <h3 className="font-semibold uppercase text-muted">

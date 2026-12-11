@@ -338,6 +338,10 @@ export function useReplay({
     },
     [act, state?.currency],
   );
+  const deleteTrade = useCallback(
+    async (tradeId: string) => (await act((id) => api.deleteReplayTrade(id, tradeId))) !== null,
+    [act],
+  );
   const setBalance = useCallback(
     async (n: number) =>
       (await act((id) => api.setReplayAccount(id, n))) !== null,
@@ -394,6 +398,7 @@ export function useReplay({
     openPosition,
     modifyPosition,
     closePosition,
+    deleteTrade,
     setBalance,
     save,
     setError,

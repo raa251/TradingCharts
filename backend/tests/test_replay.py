@@ -525,3 +525,23 @@ def test_api_step_reports_pause_events(client, monkeypatch):
     r = client.post(f"/api/replay/{rid}/step", json={"steps": 3, "timeframe": "M1", "watch": [{"id": "smc_scaler"}]}).json()
     assert [(p["time"], p["text"]) for p in r["pauses"]] == [(now, "x")]
     assert client.post(f"/api/replay/{rid}/step", json={"steps": 1}).json()["pauses"] == []
+
+
+def test_api_delete_trade_active_and_saved(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    for _ in range(2):
+        pid = client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1}).json()["id"]
+        client.post(f"/api/replay/{rid}/step", json={"steps": 3, "timeframe": "M1"})
+        client.post(f"/api/replay/{rid}/positions/{pid}/close")
+    tr = client.get(f"/api/replay/{rid}/trades").json()
+    assert len(tr["trades"]) == 2
+    tid = tr["trades"][0]["id"]
+    after = client.delete(f"/api/replay/{rid}/trades/{tid}").json()
+    assert len(after["trades"]) == 1 and after["stats"]["trades"] == 1
+    assert client.delete(f"/api/replay/{rid}/trades/{tid}").status_code == 404
+
+    sid = client.post(f"/api/replay/{rid}/save", json={"name": "x"}).json()["id"]
+    keep = client.get(f"/api/backtests/{sid}").json()["trades"][0]["id"]
+    d = client.delete(f"/api/backtests/{sid}/trades/{keep}")
+    assert d.status_code == 200 and d.json()["trades"] == [] and d.json()["stats"]["trades"] == 0
+    assert client.delete(f"/api/backtests/{sid}/trades/{keep}").status_code == 404

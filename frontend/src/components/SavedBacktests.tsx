@@ -51,6 +51,15 @@ export function SavedBacktests({
     }
   };
 
+  const removeTrade = async (id: number, tradeId: string) => {
+    try {
+      setDetail(await api.deleteSavedTrade(id, tradeId));
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Löschen fehlgeschlagen");
+    }
+  };
+
   const remove = async (id: number) => {
     if (!window.confirm("Gespeicherten Backtest löschen?")) return;
     try {
@@ -83,7 +92,7 @@ export function SavedBacktests({
         <TradesTable
           trades={detail.trades ?? []}
           currency={detail.currency}
-          onSelect={(t) => onReview(detail.id, t.entry_time)}
+          onSelect={(t) => onReview(detail.id, t.entry_time)} onDelete={(t) => void removeTrade(detail.id, t.id)}
         />
         <button
           type="button"
