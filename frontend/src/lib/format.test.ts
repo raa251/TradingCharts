@@ -1,3 +1,4 @@
+import { formatCountdown } from "./format";
 import { setTzMode } from "./timezone";
 import { describe, expect, it } from "vitest";
 import { formatPrice, formatDisplayDateTime, formatUtcOffset, formatVolume } from "./format";
@@ -36,5 +37,14 @@ describe("format", () => {
     expect(formatVolume(950)).toBe("950");
     expect(formatVolume(1500)).toBe("1.50K");
     expect(formatVolume(2_500_000)).toBe("2.50M");
+  });
+});
+
+describe("formatCountdown", () => {
+  it("formatiert Restzeiten", () => {
+    expect(formatCountdown(252)).toBe("04:12");
+    expect(formatCountdown(3852)).toBe("1:04:12");
+    expect(formatCountdown(183_000)).toBe("2d 02:50:00");
+    expect(formatCountdown(-5)).toBe("00:00");
   });
 });

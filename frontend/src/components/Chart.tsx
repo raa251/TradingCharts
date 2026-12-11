@@ -25,6 +25,7 @@ import {
   type Ref,
 } from "react";
 import { ApiError, api } from "@/lib/api";
+import { formatCountdown } from "@/lib/format";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
@@ -197,6 +198,26 @@ export function Chart({
   ref,
 }: Props) {
   const containerRef = useRef<HTMLDivElement>(null);
+  // Restzeit der laufenden Kerze unter dem Kurslabel der Preisskala (wie bei TradingView)
+  const [countdown, setCountdown] = useState<{ y: number; text: string } | null>(null);
+  const replayNowRef = useRef<number | null>(null);
+  replayNowRef.current = replayState?.now_time ?? null;
+  useEffect(() => {
+    const update = () => {
+      const series = seriesRef.current;
+      const last = candlesRef.current[candlesRef.current.length - 1];
+      if (!series || !last || !loadedRef.current) return setCountdown(null);
+      const now = replayNowRef.current ?? Date.now() / 1000;
+      const left = last.time + TF_SECONDS[current.current.timeframe] - now;
+      const y = series.priceToCoordinate(last.close);
+      if (y === null || left <= 0) return setCountdown(null);
+      const text = formatCountdown(left);
+      setCountdown((c) => (c && c.text === text && Math.abs(c.y - y) < 0.5 ? c : { y, text }));
+    };
+    update();
+    const timer = setInterval(update, 500);
+    return () => clearInterval(timer);
+  }, []);
   const [autoScale, setAutoScale] = useState(true);
   const autoScaleRef = useRef(true);
   const changeAutoScale = (on: boolean) => {
@@ -626,6 +647,15 @@ export function Chart({
         className="absolute inset-0"
         data-testid="chart"
       />
+      {countdown && (
+        <div
+          className="pointer-events-none absolute right-0 z-10 w-[58px] bg-panel/90 text-center text-[10px] tabular-nums text-muted"
+          style={{ top: countdown.y + 11 }}
+          data-testid="candle-countdown"
+        >
+          {countdown.text}
+        </div>
+      )}
       <label
         className="absolute bottom-0.5 right-1 z-10 flex h-5 cursor-pointer items-center gap-1 rounded bg-panel/80 px-1 text-[10px] text-muted hover:text-text"
         title="Preisskala automatisch an die sichtbaren Kerzen anpassen"
