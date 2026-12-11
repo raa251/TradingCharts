@@ -462,11 +462,19 @@ class ReplayService:
     ) -> ReplaySession:
         """Gespeicherten Backtest dort fortsetzen, wo er gespeichert wurde (ohne offene Positionen)."""
         self._gc()
-        session = await self._create_at(user_id, symbol, end_time - 60)
-        if session.now_time != end_time:
+        # Wie beim ursprünglichen Start aufsetzen und still bis zum gespeicherten Endpunkt vorspulen,
+        # damit die Kerzen zwischen Start und Endpunkt im Chart vorhanden sind (nicht nur Historie davor).
+        session = await self._create_at(user_id, symbol, start_time)
+        while session.m1[-1].time < end_time - M1.seconds and not session.exhausted:
+            await session._load_more()
+        times = [b.time for b in session.m1]
+        idx = bisect.bisect_left(times, end_time)  # erste Kerze ab dem Endpunkt
+        if idx >= len(times) or idx < session.pos or session.m1[idx - 1].time + M1.seconds != end_time:
             raise InvalidReplayStart(
                 f"Der gespeicherte Endpunkt ({fmt_utc(end_time)}) ist in den Kursdaten nicht mehr vorhanden"
             )
+        session.pos = idx
+        session.min_pos = idx
         session.start_time = start_time
         session.trader.preload(trades, initial_balance)
         session.run_id = run_id

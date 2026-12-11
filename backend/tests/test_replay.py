@@ -566,3 +566,15 @@ def test_usage_heartbeat_summary_and_run_time(client):
     hb(seconds=20, mode="backtest", replay_id=st["id"])
     again = client.post(f"/api/replay/{st['id']}/save", json={"name": "t"}).json()
     assert again["seconds"] == 125
+
+
+def test_resume_keeps_candles_between_start_and_end(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})
+    client.post(f"/api/replay/{rid}/step", json={"steps": 40, "timeframe": "M1"})
+    saved = client.post(f"/api/replay/{rid}/save", json={"name": "x"}).json()
+    before = client.get(f"/api/replay/{rid}/candles", params={"timeframe": "M1", "count": 80}).json()["candles"]
+    st = client.post(f"/api/backtests/{saved['id']}/resume").json()
+    after = client.get(f"/api/replay/{st['id']}/candles", params={"timeframe": "M1", "count": 80}).json()["candles"]
+    assert [c["time"] for c in after] == [c["time"] for c in before]  # lückenlos, identisch zur Originalsitzung
+    assert st["now_time"] == saved["end_time"] and st["start_time"] == saved["start_time"]
