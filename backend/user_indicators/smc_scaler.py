@@ -56,6 +56,7 @@ LONG = 1
 SHORT = -1
 MAX_STORED_ZONES = 100
 IFVG_COLOR = "#2962ff"
+_PAUSE_KEY = {"found": "found", "refreshed": "refresh", "touched": "touch", "inversed": "inversed"}
 
 
 @dataclass
@@ -154,6 +155,13 @@ class SmcScalerIndicator(Indicator):
             IndicatorParam(name="alert_refresh", type="bool", default=False, label="Ereignis: IFVG refreshed"),
             IndicatorParam(name="alert_touch", type="bool", default=True, label="Ereignis: IFVG touched"),
             IndicatorParam(name="alert_inversed", type="bool", default=True, label="Ereignis: IFVG inversed"),
+            IndicatorParam(name="pause_found", type="bool", default=False, label="Backtest pausieren: IFVG found"),
+            IndicatorParam(name="pause_refresh", type="bool", default=False, label="Backtest pausieren: IFVG refreshed"),
+            IndicatorParam(name="pause_touch", type="bool", default=False, label="Backtest pausieren: IFVG touched"),
+            IndicatorParam(name="pause_inversed", type="bool", default=True, label="Backtest pausieren: IFVG inversed"),
+            IndicatorParam(name="color_fvg_bull", type="color", default="#26a69a", label="Farbe HTF-FVG Long"),
+            IndicatorParam(name="color_fvg_bear", type="color", default="#ef5350", label="Farbe HTF-FVG Short"),
+            IndicatorParam(name="color_ifvg", type="color", default=IFVG_COLOR, label="Farbe IFVG-Box"),
             IndicatorParam(name="show_zones", type="bool", default=True, label="HTF-FVG / IFVG-Zonen zeichnen"),
             IndicatorParam(name="show_fvg_labels", type="bool", default=False, label="Beschriftung der Zonen"),
         ],
@@ -241,12 +249,14 @@ class SmcScalerIndicator(Indicator):
             subs, sub_sec = sub_candles(c)
 
             def emit(enabled: bool, label: str, price: float) -> None:
-                if not enabled:
+                pause = bool(p.get(f"pause_{_PAUSE_KEY[label]}", False))
+                if not enabled and not pause:
                     return
                 in_session = _session_ok(c.time, p["session_start"], p["session_end"], tz)
                 direction = "LONG" if active_long else "SHORT"
-                kind = ("buy" if active_long else "sell") if in_session else "info"
-                markers.append(Marker(time=c.time, kind=kind, text=f"{direction} IFVG {label}", price=price))
+                # Ist nur die Backtest-Pause aktiv (Alarm aus), bleibt der Marker ein reiner Hinweis ohne Alarm.
+                kind = ("buy" if active_long else "sell") if in_session and enabled else "info"
+                markers.append(Marker(time=c.time, kind=kind, text=f"{direction} IFVG {label}", price=price, pause=pause))
 
             # -- neuer HTF-FVG (sobald die dritte HTF-Kerze geschlossen ist) -------------------
             htf_c = aligned[i]
@@ -414,6 +424,7 @@ class SmcScalerIndicator(Indicator):
                     price_top=z.top,
                     price_bottom=z.bottom,
                     label=label,
+                    color=p["color_fvg_bull"] if z.direction == LONG else p["color_fvg_bear"],
                 )
                 for z in zones
             ]
@@ -427,7 +438,7 @@ class SmcScalerIndicator(Indicator):
                         price_top=b.top,
                         price_bottom=b.bottom,
                         label=ifvg_label,
-                        color=IFVG_COLOR,
+                        color=p["color_ifvg"],
                     )
                     for b in boxes
                 ]

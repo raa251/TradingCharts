@@ -6,6 +6,7 @@ Antworten enthalten ausschließlich Daten bis zum aktuellen Replay-Zeitpunkt.
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any, Literal, Optional
 
 import time
@@ -20,8 +21,10 @@ from app.db_models import BacktestRun
 from app.errors import InvalidOrder, ReplayNotFound
 from app.indicators.base import IndicatorResult
 from app.models import CandlesResponse, Timeframe
-from app.services.replay import ReplayService, ReplayState, StepResult
+from app.services.replay import PauseEvent, ReplayService, ReplayState, StepResult
 from app.services.trading import Position, Stats, Trade
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/replay", dependencies=[Depends(require_user)])
 
@@ -48,10 +51,18 @@ class ReplayCreate(BaseModel):
     range_to: Seconds = Field(default=None, ge=0, description="Zufallsbereich bis (Unix-Sekunden UTC)")
 
 
+class WatchSpec(BaseModel):
+    """Indikator, dessen Pause-Marker den Backtest anhalten sollen."""
+
+    id: str = Field(min_length=1, max_length=64)
+    params: dict[str, Any] = {}
+
+
 class StepRequest(BaseModel):
     steps: int = Field(default=1, ge=1, le=1500, description="Anzahl M1-Kerzen (bei unit=m1)")
     unit: Literal["m1", "candle"] = "m1"
     timeframe: Timeframe = Timeframe.M1
+    watch: list[WatchSpec] = Field(default=[], max_length=5)
 
 
 class ReplayComputeRequest(BaseModel):
@@ -94,7 +105,30 @@ async def step_replay(
     replay_id: str, body: StepRequest, request: Request, user: AuthUser = Depends(require_user)
 ) -> StepResult:
     session = _service(request).get(user.id, replay_id)
-    return await session.step(body.steps, body.unit, body.timeframe)
+    before = session.now_time
+    result = await session.step(body.steps, body.unit, body.timeframe)
+    if body.watch and result.advanced > 0:
+        result.pauses = await _pauses(request, session, body, before, result.state.now_time)
+    return result
+
+
+async def _pauses(request: Request, session: Any, body: "StepRequest", before: int, after: int) -> list[PauseEvent]:
+    """Pause-Marker, die auf in diesem Schritt abgeschlossenen Kerzen des Chart-Timeframes entstanden sind."""
+    found: list[PauseEvent] = []
+    tf_s = body.timeframe.seconds
+    for w in body.watch:
+        try:
+            async with session.lock:
+                res = await request.app.state.indicator_service.compute(
+                    w.id, session.symbol, body.timeframe, 400, w.params, source=session
+                )
+        except Exception:  # noqa: BLE001 - ein fehlerhafter Indikator darf den Schritt nicht verhindern
+            logger.warning("Pause-Prüfung für %s fehlgeschlagen", w.id, exc_info=True)
+            continue
+        for m in res.markers:
+            if m.pause and before < m.time + tf_s <= after:
+                found.append(PauseEvent(indicator_id=w.id, time=m.time, text=m.text))
+    return sorted(found, key=lambda e: e.time)
 
 
 @router.post("/{replay_id}/rewind", response_model=StepResult)

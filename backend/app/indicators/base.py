@@ -18,6 +18,8 @@ als Plugin-Datei in `user_indicators/` ablegen (siehe dort die Vorlage).
 
 from __future__ import annotations
 
+import re
+
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any, Literal, Optional
@@ -29,7 +31,7 @@ from app.models import Candle, Timeframe
 
 class IndicatorParam(BaseModel):
     name: str
-    type: Literal["int", "float", "bool", "string", "timeframe"] = "int"
+    type: Literal["int", "float", "bool", "string", "timeframe", "color"] = "int"
     default: Any
     min: Optional[float] = None
     max: Optional[float] = None
@@ -63,6 +65,8 @@ class Marker(BaseModel):
     kind: Literal["buy", "sell", "info"] = "info"
     text: str = ""
     price: Optional[float] = None
+    #: Im Backtest hier automatisch pausieren (Stopppunkt); nur ein Hinweis, der Indikator löst nichts aus
+    pause: bool = False
 
 
 class Zone(BaseModel):
@@ -138,6 +142,10 @@ class Indicator(ABC):
                     value = bool(value)
                 elif p.type == "timeframe":
                     value = Timeframe(value).value
+                elif p.type == "color":
+                    value = str(value)
+                    if not re.fullmatch(r"#[0-9a-fA-F]{6}", value):
+                        raise ValueError(value)
                 else:
                     value = str(value)
             except (TypeError, ValueError):

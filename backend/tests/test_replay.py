@@ -508,3 +508,20 @@ def test_api_resume_saved_run_and_update_on_save(client):
     assert len(again.json()["trades"]) == 2 and again.json()["end_time"] > saved["end_time"]
     assert [x["name"] for x in client.get("/api/backtests").json()] == ["Lauf 2"]
     assert client.post("/api/backtests/9999/resume").status_code == 404
+
+
+def test_api_step_reports_pause_events(client, monkeypatch):
+    from app.indicators.base import IndicatorResult, Marker
+    from app.services.indicators import IndicatorService
+
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    now = client.get(f"/api/replay/{rid}").json()["now_time"]
+
+    async def fake(self, indicator_id, symbol, timeframe, count, params=None, source=None):
+        return IndicatorResult(indicator_id=indicator_id, params={}, markers=[
+            Marker(time=now, kind="info", text="x", pause=True), Marker(time=now + 60, kind="info", text="y")])
+
+    monkeypatch.setattr(IndicatorService, "compute", fake)
+    r = client.post(f"/api/replay/{rid}/step", json={"steps": 3, "timeframe": "M1", "watch": [{"id": "smc_scaler"}]}).json()
+    assert [(p["time"], p["text"]) for p in r["pauses"]] == [(now, "x")]
+    assert client.post(f"/api/replay/{rid}/step", json={"steps": 1}).json()["pauses"] == []

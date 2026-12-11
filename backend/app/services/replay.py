@@ -95,11 +95,18 @@ class ReplayState(BaseModel):
     value_per_unit_lot: float = 100_000.0  # Geldwert einer Preisänderung von 1,0 bei 1 Lot
 
 
+class PauseEvent(BaseModel):
+    indicator_id: str
+    time: int  # Öffnungszeit der Kerze, auf der der Stopppunkt entstand
+    text: str = ""
+
+
 class StepResult(BaseModel):
     state: ReplayState
     advanced: int
     candles: list[Candle]
     closed: list[Trade] = []  # in diesem Schritt durch Stopp/Ziel geschlossene Trades
+    pauses: list["PauseEvent"] = []  # Indikator-Stopppunkte, die in diesem Schritt ausgelöst wurden
 
 
 class ReplaySession:

@@ -79,7 +79,7 @@ export interface Me {
 
 // ---- Indikatoren --------------------------------------------------------------
 
-export type IndicatorParamType = "int" | "float" | "bool" | "string" | "timeframe";
+export type IndicatorParamType = "int" | "float" | "bool" | "string" | "timeframe" | "color";
 
 export interface IndicatorParam {
   name: string;

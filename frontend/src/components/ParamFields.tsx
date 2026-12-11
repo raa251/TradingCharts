@@ -29,6 +29,8 @@ export function ParamFields({ params, values, onChange, idPrefix }: Props) {
             </label>
             {p.type === "bool" ? (
               <input id={id} type="checkbox" checked={Boolean(value)} onChange={(e) => set(p.name, e.target.checked)} className="h-4 w-4 justify-self-start" />
+            ) : p.type === "color" ? (
+              <input id={id} type="color" value={String(value)} onChange={(e) => set(p.name, e.target.value)} className="h-7 w-14 cursor-pointer justify-self-start rounded border border-border bg-bg" />
             ) : p.type === "timeframe" ? (
               <select id={id} value={String(value)} onChange={(e) => set(p.name, e.target.value)} className={inputClass}>
                 {TIMEFRAMES.map((tf) => (

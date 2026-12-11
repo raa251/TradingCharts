@@ -177,3 +177,24 @@ def test_short_setup_mirrors_long(indicator: Indicator):
         ("sell", "SHORT IFVG inversed"),
     ]
     assert any(z.kind == "fvg_bear" for z in res.zones)
+
+
+def test_pause_markers_default_on_inversed_and_custom_colors(indicator: Indicator):
+    t0 = utc(10)
+    res = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC",
+              color_fvg_bull="#112233", color_ifvg="#445566")
+    assert [(m.text, m.pause) for m in res.markers] == [
+        ("LONG IFVG found", False), ("LONG IFVG touched", False), ("LONG IFVG inversed", True)]
+    assert next(z for z in res.zones if z.kind == "fvg_bull").color == "#112233"
+    assert next(z for z in res.zones if z.kind == "ifvg").color == "#445566"
+
+
+def test_pause_works_with_alert_off_and_invalid_color_rejected(indicator: Indicator):
+    t0 = utc(10)
+    res = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC",
+              alert_inversed=False, pause_touch=True)
+    by = {m.text: m for m in res.markers}
+    assert by["LONG IFVG inversed"].pause and by["LONG IFVG inversed"].kind == "info"
+    assert by["LONG IFVG touched"].pause
+    with pytest.raises(ValueError):
+        indicator.resolve_params({"color_ifvg": "rot"})
