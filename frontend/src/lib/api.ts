@@ -227,7 +227,12 @@ export const api = {
     request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
   stepReplay: (
     id: string,
-    body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe },
+    body: {
+      steps?: number;
+      unit?: "m1" | "candle";
+      timeframe: Timeframe;
+      watch?: { id: string; params: Record<string, unknown> }[];
+    },
   ) =>
     request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/step`, {
       method: "POST",
@@ -281,7 +286,8 @@ export const api = {
       body,
     }),
   savedBacktests: () => request<SavedBacktest[]>("/api/backtests"),
-  resumeBacktest: (id: number) => request<ReplayState>(`/api/backtests/${id}/resume`, { method: "POST" }),
+  resumeBacktest: (id: number) =>
+    request<ReplayState>(`/api/backtests/${id}/resume`, { method: "POST" }),
   backtestSummary: () => request<OverallStats[]>("/api/backtests/summary"),
   savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
   deleteSavedBacktest: (id: number) =>

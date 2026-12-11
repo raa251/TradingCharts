@@ -49,7 +49,11 @@ beforeEach(() => {
   vi.resetAllMocks();
   sessionStorage.clear();
   mocks.deleteReplay.mockResolvedValue(undefined);
-  mocks.replayTrades.mockResolvedValue({ state: state(), trades: [], stats: {} });
+  mocks.replayTrades.mockResolvedValue({
+    state: state(),
+    trades: [],
+    stats: {},
+  });
 });
 
 describe("useReplay", () => {
@@ -59,12 +63,26 @@ describe("useReplay", () => {
     mocks.stepReplay.mockResolvedValue({
       state: state({ cursor_time: 1060, now_time: 1120 }),
       advanced: 1,
-      candles: [{ time: 1000, open: 1, high: 1, low: 1, close: 1, volume: 0, closed: false }],
+      candles: [
+        {
+          time: 1000,
+          open: 1,
+          high: 1,
+          low: 1,
+          close: 1,
+          volume: 0,
+          closed: false,
+        },
+      ],
       closed: [],
     });
-    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles }));
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles }),
+    );
     await act(async () => {
-      expect(await result.current.start({ symbol: "EURUSD", start: 1000 })).toBe(true);
+      expect(
+        await result.current.start({ symbol: "EURUSD", start: 1000 }),
+      ).toBe(true);
     });
     await act(async () => {
       await result.current.step("m1", 1);
@@ -75,7 +93,9 @@ describe("useReplay", () => {
 
   it("meldet Startfehler als Text ohne Absturz", async () => {
     mocks.createReplay.mockRejectedValue(new Error("Keine Daten"));
-    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn() }),
+    );
     await act(async () => {
       expect(await result.current.start({ symbol: "X", start: 5 })).toBe(false);
     });
@@ -89,9 +109,27 @@ describe("useReplay", () => {
       state: state({ cursor_time: 1060, now_time: 1120 }),
       advanced: 1,
       candles: [],
-      closed: [{ id: "p1", side: "long", lots: 1, entry_time: 1, entry_price: 1, exit_time: 2, exit_price: 2, exit_reason: "tp", sl: null, tp: 2, pnl: 100, pips: 10, r_multiple: null }],
+      closed: [
+        {
+          id: "p1",
+          side: "long",
+          lots: 1,
+          entry_time: 1,
+          entry_price: 1,
+          exit_time: 2,
+          exit_price: 2,
+          exit_reason: "tp",
+          sl: null,
+          tp: 2,
+          pnl: 100,
+          pips: 10,
+          r_multiple: null,
+        },
+      ],
     });
-    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn() }),
+    );
     await act(async () => {
       await result.current.start({ symbol: "EURUSD", start: 1000 });
     });
@@ -103,15 +141,94 @@ describe("useReplay", () => {
     expect(result.current.playing).toBe(false);
   });
 
+  it("pausiert nach TP/SL nur, wenn die Einstellung aktiv ist", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.stepReplay.mockResolvedValue({
+      state: state({ cursor_time: 1060, now_time: 1120 }),
+      advanced: 1,
+      candles: [],
+      closed: [
+        {
+          id: "p1",
+          side: "long",
+          lots: 1,
+          entry_time: 1,
+          entry_price: 1,
+          exit_time: 2,
+          exit_price: 2,
+          exit_reason: "tp",
+          sl: null,
+          tp: 2,
+          pnl: 100,
+          pips: 10,
+          r_multiple: null,
+        },
+      ],
+    });
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn(), pauseOnClose: false }),
+    );
+    await act(async () => {
+      await result.current.start({ symbol: "EURUSD", start: 1000 });
+    });
+    act(() => result.current.setPlaying(true));
+    await act(async () => {
+      await result.current.step("m1", 1);
+    });
+    expect(result.current.toast).toContain("Ziel erreicht");
+    expect(result.current.playing).toBe(true);
+  });
+
+  it("hält an Indikator-Stopppunkten an und sendet die Watch-Liste", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.stepReplay.mockResolvedValue({
+      state: state({ cursor_time: 1060, now_time: 1120 }),
+      advanced: 1,
+      candles: [],
+      closed: [],
+      pauses: [
+        { indicator_id: "smc_scaler", time: 1060, text: "LONG IFVG inversed" },
+      ],
+    });
+    const watch = [{ id: "smc_scaler", params: {} }];
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn(), watch }),
+    );
+    await act(async () => {
+      await result.current.start({ symbol: "EURUSD", start: 1000 });
+    });
+    act(() => result.current.setPlaying(true));
+    await act(async () => {
+      await result.current.step("m1", 1);
+    });
+    expect(mocks.stepReplay).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ watch }),
+    );
+    expect(result.current.toast).toContain("IFVG inversed");
+    expect(result.current.playing).toBe(false);
+  });
+
   it("meldet abgelehnte Orders als Fehlertext", async () => {
     mocks.createReplay.mockResolvedValue(state());
-    mocks.openPosition.mockRejectedValue(new Error("Long: Der Stopp muss unter dem aktuellen Preis liegen"));
-    const { result } = renderHook(() => useReplay({ timeframe: "M5", onCandles: vi.fn() }));
+    mocks.openPosition.mockRejectedValue(
+      new Error("Long: Der Stopp muss unter dem aktuellen Preis liegen"),
+    );
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn() }),
+    );
     await act(async () => {
       await result.current.start({ symbol: "EURUSD", start: 1000 });
     });
     await act(async () => {
-      expect(await result.current.openPosition({ side: "long", lots: 1, sl: 5, tp: null })).toBe(false);
+      expect(
+        await result.current.openPosition({
+          side: "long",
+          lots: 1,
+          sl: 5,
+          tp: null,
+        }),
+      ).toBe(false);
     });
     expect(result.current.error).toContain("Stopp");
   });

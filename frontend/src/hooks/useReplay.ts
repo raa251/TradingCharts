@@ -20,6 +20,12 @@ interface Options {
   timeframe: Timeframe;
   /** Geänderte Kerzen des gewählten Timeframes (die laufende und ggf. neue) -> in den Chart übernehmen */
   onCandles: (candles: Candle[]) => void;
+  /** Nach Take-Profit/Stop-Loss anhalten (Standard: ja) */
+  pauseOnClose?: boolean;
+  /** Indikatoren, deren Pause-Marker die Wiedergabe anhalten (leer = aus) */
+  watch?: { id: string; params: Record<string, unknown> }[];
+  /** Startgeschwindigkeit */
+  defaultSpeed?: number;
 }
 
 function message(error: unknown, fallback: string): string {
@@ -31,7 +37,13 @@ function message(error: unknown, fallback: string): string {
  * Anfragen laufen strikt nacheinander, auch bei schneller Wiedergabe; Fehler (fehlende Daten, abgelaufene
  * Sitzung) stoppen die Wiedergabe und werden als Text gemeldet, nie als Absturz.
  */
-export function useReplay({ timeframe, onCandles }: Options) {
+export function useReplay({
+  timeframe,
+  onCandles,
+  pauseOnClose = true,
+  watch,
+  defaultSpeed,
+}: Options) {
   const [state, setState] = useState<ReplayState | null>(null);
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<number>(DEFAULT_SPEED);
@@ -50,6 +62,17 @@ export function useReplay({ timeframe, onCandles }: Options) {
   const onCandlesRef = useRef(onCandles);
   onCandlesRef.current = onCandles;
   const stepping = useRef(false);
+  const pauseOnCloseRef = useRef(pauseOnClose);
+  pauseOnCloseRef.current = pauseOnClose;
+  const watchRef = useRef(watch);
+  watchRef.current = watch;
+  const speedInit = useRef(false);
+  useEffect(() => {
+    if (defaultSpeed && !speedInit.current) {
+      speedInit.current = true;
+      setSpeed(defaultSpeed);
+    }
+  }, [defaultSpeed]);
 
   const remember = (id: string | null) => {
     idRef.current = id;
@@ -144,6 +167,7 @@ export function useReplay({ timeframe, onCandles }: Options) {
         steps,
         unit,
         timeframe: requestedTf,
+        watch: watchRef.current?.length ? watchRef.current : undefined,
       });
       if (idRef.current !== id) return null; // inzwischen beendet oder ersetzt
       setState(res.state);
@@ -157,7 +181,13 @@ export function useReplay({ timeframe, onCandles }: Options) {
             .map((t) => describeClosed(t, res.state.currency))
             .join(" · "),
         );
-        // Stopp/Ziel getroffen: Wiedergabe anhalten, damit man den Trade ansehen kann
+        // Stopp/Ziel getroffen: Wiedergabe anhalten (einstellbar), damit man den Trade ansehen kann
+        if (pauseOnCloseRef.current) setPlaying(false);
+      }
+      if (res.pauses && res.pauses.length > 0 && watchRef.current?.length) {
+        setToast(
+          `Pause: ${res.pauses[res.pauses.length - 1].text || "Indikator-Stopppunkt"}`,
+        );
         setPlaying(false);
       }
       return res;

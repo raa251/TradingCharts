@@ -11,7 +11,8 @@ import { SymbolPicker } from "@/components/SymbolPicker";
 import { TimeframeBar } from "@/components/TimeframeBar";
 import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
-import { ChartSettings } from "@/components/ChartSettings";
+import { SettingsPanel } from "@/components/SettingsPanel";
+import { usePrefs } from "@/hooks/usePrefs";
 import { DrawingToolbar } from "@/components/DrawingToolbar";
 import { PositionDialog } from "@/components/PositionDialog";
 import { ReplayBar } from "@/components/ReplayBar";
@@ -45,7 +46,7 @@ type PanelName = "indicators" | "alerts" | "appearance" | "backtest";
 const PANEL_TITLES: Record<PanelName, string> = {
   indicators: "Indikatoren",
   alerts: "Alarme",
-  appearance: "Darstellung",
+  appearance: "Einstellungen",
   backtest: "Backtest",
 };
 
@@ -157,8 +158,15 @@ export function TradingTerminal({
     [selectedDrawing, replaceDrawings, dr.drawings],
   );
 
+  const { prefs, setPrefs } = usePrefs();
+  const [watchList, setWatchList] = useState<
+    { id: string; params: Record<string, unknown> }[]
+  >([]);
   const replay = useReplay({
     timeframe,
+    pauseOnClose: prefs.pauseOnClose,
+    defaultSpeed: prefs.defaultSpeed,
+    watch: prefs.pauseOnIndicator ? watchList : undefined,
     onCandles: (cs) => cs.forEach((c) => chartRef.current?.applyCandle(c)),
   });
   const [ticket, setTicket] = useState<Ticket>(DEFAULT_TICKET);
@@ -215,6 +223,21 @@ export function TradingTerminal({
     reloadKey,
     replayId,
   });
+
+  // Sichtbare Indikatoren, deren Pause-Marker den Backtest anhalten können (der Server prüft nur Marker mit pause)
+  const watchKey = JSON.stringify(
+    ind.items
+      .filter((i) => i.visible)
+      .slice(0, 5)
+      .map((i) => [i.id, i.params]),
+  );
+  useEffect(() => {
+    setWatchList(
+      (JSON.parse(watchKey) as [string, Record<string, unknown>][]).map(
+        ([id, params]) => ({ id, params }),
+      ),
+    );
+  }, [watchKey]);
 
   // zuletzt gewähltes Symbol/Timeframe wiederherstellen
   useEffect(() => {
@@ -394,7 +417,7 @@ export function TradingTerminal({
               ind.items.length || undefined,
             )}
             {panelButton("alerts", "🔔 Alarme")}
-            {panelButton("appearance", "🎨 Darstellung")}
+            {panelButton("appearance", "⚙ Einstellungen")}
             {panelButton("backtest", "⏪ Backtest")}
           </div>
           <div className="ml-auto flex items-center gap-3 md:gap-5">
@@ -418,7 +441,7 @@ export function TradingTerminal({
           <div className="h-5 w-px shrink-0 bg-border" />
           {panelButton("indicators", "ƒx", ind.items.length || undefined)}
           {panelButton("alerts", "🔔")}
-          {panelButton("appearance", "🎨")}
+          {panelButton("appearance", "⚙")}
           {panelButton("backtest", "⏪")}
           {authEnabled && (
             <button
@@ -590,10 +613,12 @@ export function TradingTerminal({
                   onOrder={placeOrder}
                 />
               ) : panel === "appearance" ? (
-                <ChartSettings
+                <SettingsPanel
                   theme={theme}
-                  onChange={setTheme}
-                  onReset={resetTheme}
+                  onTheme={setTheme}
+                  onResetTheme={resetTheme}
+                  prefs={prefs}
+                  onPrefs={setPrefs}
                 />
               ) : (
                 <AlertsPanel

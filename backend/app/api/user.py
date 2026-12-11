@@ -23,6 +23,7 @@ SETTING_LIMITS: dict[str, int] = {
     "indicators": MAX_SETTING_BYTES,
     "view": MAX_SETTING_BYTES,
     "chartTheme": 2_000,  # Farben und Gitter des Charts
+    "prefs": 1_000,  # allgemeine Einstellungen (Backtest-Pausen, Zeitzone)
     "riskAccount": 500,  # Kontostand/Risiko für den Positionsrechner
     "drawings": 300_000,  # Zeichnungen (Linien, Boxen, ...) aller Symbole
 }

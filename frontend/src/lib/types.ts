@@ -263,6 +263,8 @@ export interface ReplayStep {
   advanced: number;
   candles: Candle[];
   closed: ReplayTrade[];
+  /** Indikator-Stopppunkte, die in diesem Schritt ausgelöst wurden */
+  pauses?: { indicator_id: string; time: number; text: string }[];
 }
 
 export interface ReplayStartInput {
