@@ -331,7 +331,7 @@ function TradeTab({
           </label>
           <label
             className="flex items-center gap-1"
-            title="Position öffnet mit Start-Abständen; Stopp und Ziel werden danach im Chart per Drag-and-drop verschoben"
+            title="Entwurf mit Start-Abständen; Stopp und Ziel werden vor dem Eröffnen im Chart per Drag-and-drop gesetzt"
           >
             <input
               type="radio"
@@ -344,9 +344,7 @@ function TradeTab({
         </div>
         {ticket.slTpMode === "chart" && (
           <p className="text-[11px] text-muted">
-            Nach Buy/Sell erscheinen Stopp- und Ziellinie (Start-Abstand siehe
-            Felder, sonst 10 / 20 Pips) und lassen sich im Chart mit der Maus
-            ziehen.
+            Buy/Sell öffnet noch keine Position: Es erscheint ein Entwurf mit Stopp- und Ziellinie (Start-Abstand siehe Felder, sonst 10 / 20 Pips). Ziehe beide im Chart; bei „Lotsize aus Risiko“ passt sich die Lotsize live am SL an. Dann „Position eröffnen“.
           </p>
         )}
         <div className="grid grid-cols-3 gap-2">

@@ -27,7 +27,8 @@ import { useMarketStream } from "@/hooks/useMarketStream";
 import { useRiskAccount } from "@/hooks/useRiskAccount";
 import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
-import type { ContractInfo } from "@/lib/risk";
+import { lotsForRisk, type ContractInfo } from "@/lib/risk";
+import type { ReplayState } from "@/lib/types";
 import { DEFAULT_TICKET, buildOrder, type Ticket } from "@/lib/ticket";
 import {
   DEFAULT_DRAW_COLOR,
@@ -171,6 +172,43 @@ export function TradingTerminal({
     onCandles: (cs) => cs.forEach((c) => chartRef.current?.applyCandle(c)),
   });
   const [ticket, setTicket] = useState<Ticket>(DEFAULT_TICKET);
+  // Entwurf (Chart-Modus): SL/TP werden VOR dem Entern im Chart gezogen, die Lotsize folgt live aus dem SL
+  const [draft, setDraft] = useState<{ side: "long" | "short"; sl: number; tp: number } | null>(null);
+  const balanceNow = replay.tradesInfo?.stats.final_balance ?? replay.state?.initial_balance ?? 0;
+  const draftLots = (d: { sl: number }): number | null => {
+    const st = replay.state;
+    if (!st) return null;
+    if (!ticket.autoLots) return ticket.lots > 0 ? ticket.lots : null;
+    return lotsForRisk({ balance: balanceNow, riskPct: account.riskPct, currency: "" }, Math.abs(st.price - d.sl), contract);
+  };
+  const confirmDraft = async () => {
+    if (!draft) return;
+    const lots = draftLots(draft);
+    if (lots === null || !(lots > 0)) return replay.setError("Lotsize konnte nicht berechnet werden (SL-Abstand prüfen).");
+    if (await replay.openPosition({ side: draft.side, lots, sl: draft.sl, tp: draft.tp })) setDraft(null);
+  };
+  const replayIdForDraft = replay.state?.id ?? null;
+  useEffect(() => setDraft(null), [replayIdForDraft, symbol]);
+  useEffect(() => {
+    if (!draft) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setDraft(null);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [draft]);
+  const chartState: ReplayState | null = useMemo(() => {
+    const st = replay.state;
+    if (!st || !draft) return st;
+    const lots = draftLots(draft) ?? 0;
+    return {
+      ...st,
+      positions: [
+        ...st.positions,
+        { id: "__draft", side: draft.side, lots, entry_time: st.now_time, entry_price: st.price, sl: draft.sl, tp: draft.tp, price: st.price, pnl: 0, pips: 0 },
+      ],
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [replay.state, draft, ticket.autoLots, ticket.lots, account.riskPct, balanceNow, contract]);
+
   const placeOrder = (side: "long" | "short") => {
     const st = replay.state;
     if (!st) return;
@@ -187,6 +225,7 @@ export function TradingTerminal({
       account.riskPct,
     );
     if ("error" in order) replay.setError(order.error);
+    else if (ticket.slTpMode === "chart" && order.sl !== null && order.tp !== null) setDraft({ side, sl: order.sl, tp: order.tp });
     else void replay.openPosition(order);
   };
   const replayId = replay.state?.id ?? null;
@@ -487,7 +526,7 @@ export function TradingTerminal({
             indicators={ind.renderItems}
             theme={theme}
             replayId={replayId}
-            replayState={replay.state}
+            replayState={chartState}
             replayTrades={replay.tradesInfo?.trades}
             focus={replay.focus}
             tradeBackground={{
@@ -495,7 +534,9 @@ export function TradingTerminal({
               color: prefs.tradeBgColor,
             }}
             onModifyPosition={(pid, field, price) =>
-              void replay.modifyPosition(pid, { [field]: price })
+              pid === "__draft"
+                ? setDraft((d) => (d ? { ...d, [field]: price } : d))
+                : void replay.modifyPosition(pid, { [field]: price })
             }
             drawings={dr.drawings}
             drawTool={drawTool}
@@ -554,6 +595,24 @@ export function TradingTerminal({
                 onClose={() => setPositionDialog(null)}
               />
             )}
+          {draft && replay.state && (
+            <div className="absolute left-1/2 top-2 z-30 flex max-w-[95%] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-lg border border-border bg-panel/95 px-3 py-1.5 text-xs shadow-xl" data-testid="draft-bar">
+              <span className={draft.side === "long" ? "font-semibold text-emerald-400" : "font-semibold text-red-400"}>
+                {draft.side === "long" ? "Long" : "Short"}
+              </span>
+              <span>
+                {draftLots(draft) ?? "–"} Lots
+                {ticket.autoLots && ` · Risiko ${account.riskPct} %`}
+              </span>
+              <span className="text-muted">SL/TP im Chart ziehen</span>
+              <button type="button" className="rounded bg-accent px-2 py-1 font-medium text-white hover:opacity-90" onClick={() => void confirmDraft()}>
+                Position eröffnen
+              </button>
+              <button type="button" className="rounded px-2 py-1 text-muted hover:bg-hover" onClick={() => setDraft(null)}>
+                Abbrechen (Esc)
+              </button>
+            </div>
+          )}
           {replay.state && (
             <ReplayBar
               state={replay.state}
