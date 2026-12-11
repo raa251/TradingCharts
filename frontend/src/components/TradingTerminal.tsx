@@ -381,6 +381,17 @@ export function TradingTerminal({
 
   const togglePanel = (name: PanelName) =>
     setPanel((p) => (p === name ? null : name));
+  const screenshotButton = (
+    <button
+      type="button"
+      title="Screenshot des Charts lokal speichern"
+      aria-label="Screenshot"
+      onClick={() => void chartRef.current?.screenshot().catch(() => replay.setError("Screenshot fehlgeschlagen"))}
+      className="shrink-0 rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-text"
+    >
+      📷
+    </button>
+  );
   const panelButton = (name: PanelName, label: string, badge?: number) => (
     <button
       type="button"
@@ -420,6 +431,7 @@ export function TradingTerminal({
             )}
             {panelButton("alerts", "🔔 Alarme")}
             {panelButton("backtest", "⏪ Backtest")}
+            {screenshotButton}
           </div>
           <div className="ml-auto flex items-center gap-3 md:gap-5">
             <PriceBox tick={replayActive ? null : tick} digits={digits} />
@@ -447,6 +459,7 @@ export function TradingTerminal({
           {panelButton("alerts", "🔔")}
           {panelButton("appearance", "⚙")}
           {panelButton("backtest", "⏪")}
+          {screenshotButton}
           {authEnabled && (
             <button
               type="button"

@@ -26,6 +26,7 @@ import {
 } from "react";
 import { ApiError, api } from "@/lib/api";
 import { formatCountdown } from "@/lib/format";
+import { saveCanvas, screenshotName } from "@/lib/screenshot";
 import { applyCandleUpdate, prependOlder } from "@/lib/candles";
 import type { ChartTheme } from "@/lib/chartTheme";
 import { IndicatorLayers } from "@/lib/indicatorLayers";
@@ -58,6 +59,8 @@ export interface IndicatorRenderItem {
 export interface ChartHandle {
   /** Live-Update für die laufende/neue Kerze */
   applyCandle(candle: Candle): void;
+  /** Chart als PNG lokal speichern (Name: Symbol_Datum_Uhrzeit_Timeframe) */
+  screenshot(): Promise<void>;
 }
 
 export interface LoadState {
@@ -314,6 +317,13 @@ export function Chart({
           return;
         }
         applyLive(candle);
+      },
+      async screenshot() {
+        const chart = chartRef.current;
+        const last = candlesRef.current[candlesRef.current.length - 1];
+        if (!chart || !last) throw new Error("Kein Chart zum Speichern");
+        const { symbol: sym, timeframe: tf } = current.current;
+        await saveCanvas(chart.takeScreenshot(true, false), screenshotName(sym ?? "chart", last.time, tf));
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
