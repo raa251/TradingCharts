@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth import AuthUser, get_db, require_user
-from app.db_models import BacktestRun
+from app.db_models import BacktestRun, RunTime
 from app.errors import InvalidOrder, ReplayNotFound
 from app.indicators.base import IndicatorResult
 from app.models import CandlesResponse, Timeframe
@@ -285,16 +285,22 @@ class SavedRunSummary(BaseModel):
     initial_balance: float
     currency: str
     stats: Stats
+    seconds: int = 0  # aktiv im Backtest verbrachte Zeit
 
 
 class SavedRun(SavedRunSummary):
     trades: list[Trade]
 
 
-def _saved(row: BacktestRun, with_trades: bool) -> SavedRunSummary:
+def _run_seconds(db: Session, run_id: int) -> int:
+    rt = db.get(RunTime, run_id)
+    return rt.seconds if rt else 0
+
+
+def _saved(row: BacktestRun, with_trades: bool, seconds: int = 0) -> SavedRunSummary:
     data = dict(
         id=row.id, name=row.name, symbol=row.symbol, created_at=row.created_at, start_time=row.start_time,
-        end_time=row.end_time, initial_balance=row.initial_balance, currency=row.currency, stats=row.stats,
+        end_time=row.end_time, initial_balance=row.initial_balance, currency=row.currency, stats=row.stats, seconds=seconds,
     )
     return SavedRun(**data, trades=row.trades) if with_trades else SavedRunSummary(**data)
 
@@ -339,7 +345,14 @@ async def save_run(
             db.add(row)
     db.flush()
     session.run_id = row.id
-    return _saved(row, True)  # type: ignore[return-value]
+    total = int(session.base_seconds + session.active_seconds)
+    rt = db.get(RunTime, row.id)
+    if rt is None:
+        db.add(RunTime(run_id=row.id, seconds=total))
+    else:
+        rt.seconds = max(rt.seconds, total)
+    session.base_seconds, session.active_seconds = total, 0.0
+    return _saved(row, True, total)  # type: ignore[return-value]
 
 
 saved_router = APIRouter(prefix="/api/backtests", dependencies=[Depends(require_user)])
@@ -348,7 +361,8 @@ saved_router = APIRouter(prefix="/api/backtests", dependencies=[Depends(require_
 @saved_router.get("", response_model=list[SavedRunSummary])
 def list_saved(user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> list[SavedRunSummary]:
     rows = db.scalars(select(BacktestRun).where(BacktestRun.user_id == user.id).order_by(BacktestRun.created_at.desc()))
-    return [_saved(r, False) for r in rows]
+    times = dict(db.execute(select(RunTime.run_id, RunTime.seconds)).all())
+    return [_saved(r, False, times.get(r.id, 0)) for r in rows]
 
 
 class OverallStats(BaseModel):
@@ -416,7 +430,8 @@ def _row(db: Session, user: AuthUser, run_id: int) -> BacktestRun:
 
 @saved_router.get("/{run_id}", response_model=SavedRun)
 def get_saved(run_id: int, user: AuthUser = Depends(require_user), db: Session = Depends(get_db)) -> SavedRun:
-    return _saved(_row(db, user, run_id), True)  # type: ignore[return-value]
+    row = _row(db, user, run_id)
+    return _saved(row, True, _run_seconds(db, row.id))  # type: ignore[return-value]
 
 
 @saved_router.post("/{run_id}/resume", response_model=ReplayState, status_code=201)
@@ -432,6 +447,7 @@ async def resume_saved(
         trades=[Trade(**t) for t in row.trades],
         initial_balance=row.initial_balance,
         run_id=row.id,
+        base_seconds=_run_seconds(db, row.id),
     )
     return session.state()
 
@@ -448,7 +464,7 @@ def delete_saved_trade(
     row.trades = [t.model_dump(mode="json") for t in kept]
     row.stats = compute_stats(kept, row.initial_balance, row.currency, Stats(**row.stats).approximate).model_dump(mode="json")
     db.flush()
-    return _saved(row, True)  # type: ignore[return-value]
+    return _saved(row, True, _run_seconds(db, row.id))  # type: ignore[return-value]
 
 
 @saved_router.delete("/{run_id}", status_code=204)

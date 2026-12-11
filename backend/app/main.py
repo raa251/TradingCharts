@@ -13,6 +13,7 @@ from app import __version__
 from app import auth
 from app.api import alerts as alerts_api
 from app.api import replay as replay_api
+from app.api import usage as usage_api
 from app.api import rest, user, ws
 from app.db import Database
 from app.config import Settings, get_settings
@@ -117,5 +118,6 @@ def create_app(
     app.include_router(alerts_api.router)
     app.include_router(replay_api.router)
     app.include_router(replay_api.saved_router)
+    app.include_router(usage_api.router)
     app.include_router(ws.router)
     return app

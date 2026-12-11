@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { StatsView, TradesTable } from "@/components/TradesView";
 import { api } from "@/lib/api";
-import { formatDisplayDateTime } from "@/lib/format";
+import { formatDisplayDateTime, formatDuration } from "@/lib/format";
+import { UsageCard } from "@/components/UsageCard";
 import { formatMoney } from "@/lib/risk";
 import type { OverallStats, SavedBacktest } from "@/lib/types";
 
@@ -86,6 +87,7 @@ export function SavedBacktests({
           <div className="text-muted">
             {detail.symbol} · {formatDisplayDateTime(detail.start_time)} →{" "}
             {formatDisplayDateTime(detail.end_time)}
+            {detail.seconds ? ` · Dauer ${formatDuration(detail.seconds)}` : ""}
           </div>
         </div>
         <StatsView stats={detail.stats} />
@@ -125,6 +127,7 @@ export function SavedBacktests({
       {overall.map((o) => (
         <OverallCard key={o.currency} o={o} />
       ))}
+      <UsageCard refreshKey={refreshKey} />
       {list === null && !error && <p className="text-muted">Lade …</p>}
       {list?.length === 0 && (
         <p className="text-muted">
@@ -151,6 +154,7 @@ export function SavedBacktests({
           <div className="text-muted">
             {r.symbol} · {r.stats.trades} Trades ·{" "}
             {formatDisplayDateTime(r.start_time)}
+            {r.seconds ? ` · ${formatDuration(r.seconds)}` : ""}
           </div>
         </button>
       ))}

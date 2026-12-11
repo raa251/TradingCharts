@@ -15,7 +15,7 @@ import type {
   ReplayState,
   ReplayTrade,
   ReplayTrades,
-  OverallStats,
+  OverallStats, UsageSummary,
   SavedBacktest,
   ReplayStep,
   SymbolInfo,
@@ -288,6 +288,9 @@ export const api = {
   savedBacktests: () => request<SavedBacktest[]>("/api/backtests"),
   resumeBacktest: (id: number) =>
     request<ReplayState>(`/api/backtests/${id}/resume`, { method: "POST" }),
+  usageHeartbeat: (body: { seconds: number; mode: "chart" | "backtest"; day: string; replay_id?: string }) =>
+    request<void>("/api/usage/heartbeat", { method: "POST", body }),
+  usageSummary: (today: string) => request<UsageSummary>(`/api/usage/summary?today=${today}`),
   backtestSummary: () => request<OverallStats[]>("/api/backtests/summary"),
   savedBacktest: (id: number) => request<SavedBacktest>(`/api/backtests/${id}`),
   deleteReplayTrade: (id: string, tradeId: string) =>

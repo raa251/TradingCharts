@@ -143,6 +143,8 @@ class ReplaySession:
         self.exhausted = False
         self.end_reason: Optional[str] = None
         self.run_id: Optional[int] = None
+        self.base_seconds = 0  # bereits gespeicherte Zeit eines fortgesetzten Backtests
+        self.active_seconds = 0.0  # Zeit seit dem Start/Fortsetzen (Heartbeat des Frontends)
         self.lock = asyncio.Lock()
         self.trader = Trader(spec or ContractSpec())
         self._closed: list[Trade] = []
@@ -407,6 +409,11 @@ class ReplayService:
         session.last_used = self._clock()
         return session
 
+    def peek(self, user_id: int, sid: str) -> Optional[ReplaySession]:
+        """Sitzung ohne Aktivitätsvermerk (für den Zeit-Heartbeat; hält die Sitzung nicht am Leben)."""
+        session = self._sessions.get(sid)
+        return session if session is not None and session.user_id == user_id else None
+
     def delete(self, user_id: int, sid: str) -> None:
         self._sessions.pop(self.get(user_id, sid).id, None)
 
@@ -451,6 +458,7 @@ class ReplayService:
         trades: list[Trade],
         initial_balance: float,
         run_id: int,
+        base_seconds: int = 0,
     ) -> ReplaySession:
         """Gespeicherten Backtest dort fortsetzen, wo er gespeichert wurde (ohne offene Positionen)."""
         self._gc()
@@ -462,6 +470,7 @@ class ReplayService:
         session.start_time = start_time
         session.trader.preload(trades, initial_balance)
         session.run_id = run_id
+        session.base_seconds = base_seconds
         self._register(user_id, session)
         return session
 

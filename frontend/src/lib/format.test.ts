@@ -1,4 +1,4 @@
-import { formatCountdown } from "./format";
+import { formatCountdown, formatDuration } from "./format";
 import { setTzMode } from "./timezone";
 import { describe, expect, it } from "vitest";
 import { formatPrice, formatDisplayDateTime, formatUtcOffset, formatVolume } from "./format";
@@ -46,5 +46,13 @@ describe("formatCountdown", () => {
     expect(formatCountdown(3852)).toBe("1:04:12");
     expect(formatCountdown(183_000)).toBe("2d 02:50:00");
     expect(formatCountdown(-5)).toBe("00:00");
+  });
+});
+
+describe("formatDuration", () => {
+  it("formatiert Dauern", () => {
+    expect(formatDuration(45)).toBe("45 s");
+    expect(formatDuration(780)).toBe("13 min");
+    expect(formatDuration(7500)).toBe("2 h 05 min");
   });
 });

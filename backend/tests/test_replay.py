@@ -545,3 +545,24 @@ def test_api_delete_trade_active_and_saved(client):
     d = client.delete(f"/api/backtests/{sid}/trades/{keep}")
     assert d.status_code == 200 and d.json()["trades"] == [] and d.json()["stats"]["trades"] == 0
     assert client.delete(f"/api/backtests/{sid}/trades/{keep}").status_code == 404
+
+
+def test_usage_heartbeat_summary_and_run_time(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    hb = lambda **k: client.post("/api/usage/heartbeat", json={"day": "2026-12-11", **k})  # noqa: E731
+    assert hb(seconds=30, mode="chart").status_code == 204
+    assert hb(seconds=60, mode="backtest", replay_id=rid).status_code == 204
+    assert hb(seconds=45, mode="backtest", replay_id=rid).status_code == 204
+    assert client.post("/api/usage/heartbeat", json={"day": "kaputt", "seconds": 5, "mode": "chart"}).status_code == 422
+    s = client.get("/api/usage/summary", params={"today": "2026-12-12"}).json()
+    assert (s["total_chart"], s["total_backtest"]) == (30, 105)
+    assert len(s["days"]) == 7 and s["days"][-1]["day"] == "2026-12-12" and s["days"][-2] == {"day": "2026-12-11", "chart": 30, "backtest": 105}
+
+    client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})
+    sid = client.post(f"/api/replay/{rid}/save", json={"name": "t"}).json()
+    assert sid["seconds"] == 105
+    assert client.get("/api/backtests").json()[0]["seconds"] == 105
+    st = client.post(f"/api/backtests/{sid['id']}/resume").json()
+    hb(seconds=20, mode="backtest", replay_id=st["id"])
+    again = client.post(f"/api/replay/{st['id']}/save", json={"name": "t"}).json()
+    assert again["seconds"] == 125

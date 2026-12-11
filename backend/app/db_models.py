@@ -124,3 +124,23 @@ class BacktestRun(Base):
     currency: Mapped[str] = mapped_column(String(8))
     stats: Mapped[Any] = mapped_column(JSON)
     trades: Mapped[Any] = mapped_column(JSON)
+
+
+class UsageDay(Base):
+    """Nutzungszeit je Benutzer, Tag (Datum des Benutzers) und Art ("chart" normal, "backtest")."""
+
+    __tablename__ = "usage_days"
+
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)  # YYYY-MM-DD
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class RunTime(Base):
+    """Aktive Zeit, die in einem gespeicherten Backtest verbracht wurde (eigene Tabelle: keine Migration nötig)."""
+
+    __tablename__ = "backtest_run_times"
+
+    run_id: Mapped[int] = mapped_column(ForeignKey("backtest_runs.id", ondelete="CASCADE"), primary_key=True)
+    seconds: Mapped[int] = mapped_column(Integer, default=0)

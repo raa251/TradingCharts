@@ -229,6 +229,8 @@ export interface SavedBacktest {
   initial_balance: number;
   currency: string;
   stats: ReplayStats;
+  /** aktiv im Backtest verbrachte Zeit */
+  seconds?: number;
   trades?: ReplayTrade[];
 }
 
@@ -352,4 +354,10 @@ export interface OverallStats {
   worst_drawdown_pct: number;
   profitable_runs: number;
   total_pips: number;
+}
+
+export interface UsageSummary {
+  total_chart: number;
+  total_backtest: number;
+  days: { day: string; chart: number; backtest: number }[];
 }

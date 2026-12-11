@@ -13,6 +13,7 @@ import { AlertsPanel } from "@/components/AlertsPanel";
 import { IndicatorPanel } from "@/components/IndicatorPanel";
 import { SettingsPanel } from "@/components/SettingsPanel";
 import { usePrefs } from "@/hooks/usePrefs";
+import { useUsageHeartbeat } from "@/hooks/useUsageHeartbeat";
 import { DrawingToolbar } from "@/components/DrawingToolbar";
 import { PositionDialog } from "@/components/PositionDialog";
 import { ReplayBar } from "@/components/ReplayBar";
@@ -190,6 +191,7 @@ export function TradingTerminal({
   };
   const replayId = replay.state?.id ?? null;
   const replayActive = replayId !== null;
+  useUsageHeartbeat(replayActive ? "backtest" : "chart", replayId, replay.playing);
   const replayActiveRef = useRef(false);
   replayActiveRef.current = replayActive;
 
