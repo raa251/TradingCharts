@@ -8,6 +8,11 @@ import type {
 } from "lightweight-charts";
 import {
   FIB_RATIOS,
+  applyPositionHandle,
+  applyRectHandle,
+  handleSpots,
+  hitHandle,
+  type Handle,
   POINTS_NEEDED,
   distToRay,
   distToRect,
@@ -55,7 +60,7 @@ interface Px {
 interface Drag {
   id: string;
   /** "move" = ganze Zeichnung, Zahl = Index des Ankerpunkts */
-  mode: "move" | number;
+  mode: "move" | number | Handle;
   startLogical: number;
   startPrice: number;
   original: DrawPoint[];
@@ -271,7 +276,14 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     return null;
   }
 
-  private hitAnchor(d: Drawing, x: number, y: number): number | null {
+  private spotsOf(d: Drawing) {
+    const px = d.points.map((p) => this.toPx(p));
+    if (px.some((p) => p === null)) return [];
+    return handleSpots(d.type, px as Px[]);
+  }
+
+  private hitAnchor(d: Drawing, x: number, y: number): number | Handle | null {
+    if (d.type === "rect" || isPosition(d.type)) return hitHandle(this.spotsOf(d), x, y, ANCHOR_PX, HIT_PX);
     if (d.type === "hline" || d.type === "vline") return null; // nur als Ganzes verschiebbar
     for (let i = 0; i < d.points.length; i++) {
       const p = this.toPx(d.points[i]);
@@ -309,8 +321,7 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
     }
 
     const selected = this.drawings.find((d) => d.id === this.selectedId);
-    let anchor = selected ? this.hitAnchor(selected, px.x, px.y) : null;
-    if (selected && anchor === 0 && isPosition(selected.type)) anchor = null; // Einstieg: ganze Position verschieben
+    const anchor = selected ? this.hitAnchor(selected, px.x, px.y) : null;
     const hit =
       selected && anchor !== null ? selected : this.hitDrawing(px.x, px.y);
     if (!hit) {
@@ -345,7 +356,20 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
       this.hover = this.fromPx(px.x, px.y);
       this.requestUpdate?.();
     }
+    if (!this.tool && px) this.updateCursor(px);
   };
+
+  /** Mauszeiger passend zum Anfasser unter der Maus (Größe ändern / verschieben). */
+  private updateCursor(px: Px): void {
+    const sel = this.drawings.find((d) => d.id === this.selectedId);
+    let cursor = "";
+    if (sel && (sel.type === "rect" || isPosition(sel.type))) {
+      const h = hitHandle(this.spotsOf(sel), px.x, px.y, ANCHOR_PX, HIT_PX);
+      if (h) cursor = this.spotsOf(sel).find((s) => s.id === h)?.cursor ?? "";
+      else if (this.distance(sel, px.x, px.y) <= HIT_PX) cursor = "move";
+    } else if (this.hitDrawing(px.x, px.y)) cursor = "move";
+    if (this.container.style.cursor !== cursor) this.container.style.cursor = cursor;
+  }
 
   private lastTap: { id: string; t: number } | null = null;
 
@@ -416,18 +440,17 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
 
     const next = this.drawings.map((d) => {
       if (d.id !== drag.id) return d;
-      if (isPosition(d.type) && drag.mode !== "move") {
-        // TP (1) bzw. SL (2): nur Preis ändern; die rechte Kante (Zeit) gilt für beide
+      if (typeof drag.mode === "string" && drag.mode !== "move") {
+        // Anfasser von Box bzw. Position (wie TradingView): Ecken/Kanten einzeln skalieren
         const pt = this.fromPx(px.x, px.y);
         if (!pt) return d;
-        const entry = d.points[0];
-        const rightTime = pt.time > entry.time ? pt.time : d.points[1].time;
-        const points = d.points.map((p, i) => {
-          if (i === 0) return p;
-          const price = i === drag.mode ? pt.price : p.price;
-          return { time: rightTime, price };
-        });
-        return { ...d, points };
+        const base = drag.original;
+        return {
+          ...d,
+          points: isPosition(d.type)
+            ? applyPositionHandle(base, drag.mode, pt)
+            : applyRectHandle(base, drag.mode, pt),
+        };
       }
       const points = d.points.map((p, i) => {
         if (drag.mode !== "move" && drag.mode !== i) return p;
@@ -706,7 +729,12 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
       ctx.fillStyle = "#ffffff";
       ctx.strokeStyle = d.color;
       ctx.lineWidth = Math.max(1, Math.round(vr * 1.5));
-      const handles = d.type === "hline" || d.type === "vline" ? [] : pts;
+      const handles =
+        d.type === "rect" || isPosition(d.type)
+          ? handleSpots(d.type, pts as Px[])
+          : d.type === "hline" || d.type === "vline"
+            ? []
+            : pts;
       for (const p of handles as Px[]) {
         const s = 4 * hr;
         ctx.beginPath();

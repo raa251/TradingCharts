@@ -169,3 +169,141 @@ export function sanitizeDrawingsMap(raw: unknown): Record<string, Drawing[]> {
 export function newDrawingId(): string {
   return `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
+
+// ---- Anfasser (Skalieren wie bei TradingView) ---------------------------------------------------
+
+/** Box: Ecken (tl, tr, br, bl) und Kanten (t, r, b, l). Position: tp/sl (Preis), entry (Einstiegspreis), left/right (Breite). */
+export type Handle = "tl" | "t" | "tr" | "r" | "br" | "b" | "bl" | "l" | "tp" | "sl" | "entry" | "left" | "right";
+
+export const RECT_HANDLES: Handle[] = ["tl", "tr", "br", "bl", "t", "r", "b", "l"];
+export const POSITION_HANDLES: Handle[] = ["entry", "tp", "sl", "left", "right"];
+
+export interface PxPoint {
+  x: number;
+  y: number;
+}
+
+export interface HandleSpot {
+  id: Handle;
+  x: number;
+  y: number;
+  /** CSS-Cursor beim Überfahren */
+  cursor: string;
+  /** Kante, an der man ebenfalls ziehen kann (Bildschirmkoordinaten) */
+  edge?: [number, number, number, number];
+}
+
+export function handleCursor(h: Handle): string {
+  switch (h) {
+    case "tl":
+    case "br":
+      return "nwse-resize";
+    case "tr":
+    case "bl":
+      return "nesw-resize";
+    case "t":
+    case "b":
+    case "tp":
+    case "sl":
+    case "entry":
+      return "ns-resize";
+    default:
+      return "ew-resize";
+  }
+}
+
+/** Anfasser einer Box bzw. Positionszeichnung in Bildschirmkoordinaten (px = Pixelpunkte der Zeichnung). */
+export function handleSpots(type: DrawingType, px: PxPoint[]): HandleSpot[] {
+  if (type === "rect" && px.length >= 2) {
+    const l = Math.min(px[0].x, px[1].x);
+    const r = Math.max(px[0].x, px[1].x);
+    const t = Math.min(px[0].y, px[1].y);
+    const b = Math.max(px[0].y, px[1].y);
+    const mx = (l + r) / 2;
+    const my = (t + b) / 2;
+    const spot = (id: Handle, x: number, y: number, edge?: [number, number, number, number]): HandleSpot => ({
+      id,
+      x,
+      y,
+      cursor: handleCursor(id),
+      edge,
+    });
+    return [
+      spot("tl", l, t),
+      spot("tr", r, t),
+      spot("br", r, b),
+      spot("bl", l, b),
+      spot("t", mx, t, [l, t, r, t]),
+      spot("b", mx, b, [l, b, r, b]),
+      spot("l", l, my, [l, t, l, b]),
+      spot("r", r, my, [r, t, r, b]),
+    ];
+  }
+  if (isPosition(type) && px.length >= 3) {
+    const [a, tp, sl] = px;
+    const l = a.x;
+    const r = Math.max(tp.x, a.x);
+    const mx = (l + r) / 2;
+    const top = Math.min(tp.y, sl.y);
+    const bottom = Math.max(tp.y, sl.y);
+    return [
+      { id: "entry", x: mx, y: a.y, cursor: "ns-resize" },
+      { id: "tp", x: mx, y: tp.y, cursor: "ns-resize", edge: [l, tp.y, r, tp.y] },
+      { id: "sl", x: mx, y: sl.y, cursor: "ns-resize", edge: [l, sl.y, r, sl.y] },
+      { id: "left", x: l, y: a.y, cursor: "ew-resize", edge: [l, top, l, bottom] },
+      { id: "right", x: r, y: a.y, cursor: "ew-resize", edge: [r, top, r, bottom] },
+    ];
+  }
+  return [];
+}
+
+/** Welcher Anfasser liegt unter (x, y)? Punkte haben Vorrang vor Kanten; Ecken vor Kantenmitten. */
+export function hitHandle(spots: HandleSpot[], x: number, y: number, pointPx: number, edgePx: number): Handle | null {
+  let best: { id: Handle; d: number } | null = null;
+  for (const s of spots) {
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d <= pointPx && (!best || d < best.d)) best = { id: s.id, d };
+  }
+  if (best) return best.id;
+  for (const s of spots) {
+    if (!s.edge) continue;
+    const d = distToSegment(x, y, s.edge[0], s.edge[1], s.edge[2], s.edge[3]);
+    if (d <= edgePx && (!best || d < best.d)) best = { id: s.id, d };
+  }
+  return best ? best.id : null;
+}
+
+/** Box mit gezogenem Anfasser neu berechnen; `pt` ist die (eingerastete) Mausposition. */
+export function applyRectHandle(points: DrawPoint[], handle: Handle, pt: DrawPoint): DrawPoint[] {
+  let left = Math.min(points[0].time, points[1].time);
+  let right = Math.max(points[0].time, points[1].time);
+  let high = Math.max(points[0].price, points[1].price);
+  let low = Math.min(points[0].price, points[1].price);
+  if (handle.includes("l")) left = pt.time;
+  if (handle.includes("r")) right = pt.time;
+  if (handle.includes("t")) high = pt.price;
+  if (handle.includes("b")) low = pt.price;
+  return [
+    { time: Math.min(left, right), price: Math.max(high, low) },
+    { time: Math.max(left, right), price: Math.min(high, low) },
+  ];
+}
+
+/** Long/Short [Einstieg, Ziel, Stopp] mit gezogenem Anfasser neu berechnen. */
+export function applyPositionHandle(points: DrawPoint[], handle: Handle, pt: DrawPoint): DrawPoint[] {
+  const [entry, tp, sl] = points;
+  switch (handle) {
+    case "tp":
+      return [entry, { ...tp, price: pt.price }, sl];
+    case "sl":
+      return [entry, tp, { ...sl, price: pt.price }];
+    case "entry":
+      return [{ ...entry, price: pt.price }, tp, sl];
+    case "right":
+      return pt.time > entry.time ? [entry, { ...tp, time: pt.time }, { ...sl, time: pt.time }] : points;
+    case "left":
+      return pt.time < tp.time ? [{ ...entry, time: pt.time }, tp, sl] : points;
+    default:
+      return points;
+  }
+}

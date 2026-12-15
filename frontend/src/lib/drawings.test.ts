@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyPositionHandle,
+  applyRectHandle,
+  handleSpots,
+  hitHandle,
   distToRay,
   distToRect,
   distToSegment,
@@ -87,5 +91,57 @@ describe("Bereinigung", () => {
     const map = sanitizeDrawingsMap({ EURUSD: [ok], "böse/name": [ok], XAUUSD: [], x: "kaputt" });
     expect(Object.keys(map)).toEqual(["EURUSD"]);
     expect(sanitizeDrawingsMap([1, 2])).toEqual({});
+  });
+});
+
+describe("Anfasser (Box und Position)", () => {
+  const box = [
+    { time: 100, price: 10 },
+    { time: 200, price: 5 },
+  ];
+  it("Box: Ecke ändert beide Achsen, Kante nur eine", () => {
+    expect(applyRectHandle(box, "tr", { time: 300, price: 12 })).toEqual([
+      { time: 100, price: 12 },
+      { time: 300, price: 5 },
+    ]);
+    expect(applyRectHandle(box, "l", { time: 50, price: 99 })).toEqual([
+      { time: 50, price: 10 },
+      { time: 200, price: 5 },
+    ]);
+    expect(applyRectHandle(box, "b", { time: 999, price: 7 })).toEqual([
+      { time: 100, price: 10 },
+      { time: 200, price: 7 },
+    ]);
+  });
+  it("Box: Über die Gegenseite ziehen spiegelt statt zu verkehren", () => {
+    expect(applyRectHandle(box, "r", { time: 40, price: 0 })).toEqual([
+      { time: 40, price: 10 },
+      { time: 100, price: 5 },
+    ]);
+  });
+  it("Position: TP/SL/Einstieg nur Preis, Breite über links/rechts", () => {
+    const pos = [
+      { time: 100, price: 50 },
+      { time: 200, price: 60 },
+      { time: 200, price: 45 },
+    ];
+    expect(applyPositionHandle(pos, "tp", { time: 1, price: 70 })[1]).toEqual({ time: 200, price: 70 });
+    expect(applyPositionHandle(pos, "sl", { time: 1, price: 40 })[2]).toEqual({ time: 200, price: 40 });
+    expect(applyPositionHandle(pos, "entry", { time: 1, price: 52 })[0]).toEqual({ time: 100, price: 52 });
+    const wide = applyPositionHandle(pos, "right", { time: 400, price: 0 });
+    expect([wide[1].time, wide[2].time]).toEqual([400, 400]);
+    expect(applyPositionHandle(pos, "right", { time: 90, price: 0 })).toBe(pos); // nicht links vom Einstieg
+    expect(applyPositionHandle(pos, "left", { time: 150, price: 0 })[0].time).toBe(150);
+  });
+  it("hitHandle: Ecken vor Kanten, Kanten über die ganze Länge", () => {
+    const spots = handleSpots("rect", [
+      { x: 10, y: 10 },
+      { x: 110, y: 60 },
+    ]);
+    expect(hitHandle(spots, 11, 11, 9, 6)).toBe("tl");
+    expect(hitHandle(spots, 60, 10, 9, 6)).toBe("t");
+    expect(hitHandle(spots, 30, 12, 9, 6)).toBe("t"); // Kante, nicht Mitte
+    expect(hitHandle(spots, 110, 40, 9, 6)).toBe("r");
+    expect(hitHandle(spots, 60, 35, 9, 6)).toBeNull(); // Innenfläche = Verschieben
   });
 });
