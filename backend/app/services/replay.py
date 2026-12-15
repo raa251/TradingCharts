@@ -561,8 +561,10 @@ class ReplayService:
         elif first is not None:
             msg += f" Die Historie beginnt erst am {fmt_utc(first)[:10]}."
         msg += (
-            " Wähle einen späteren Zeitraum oder lade die Historie im MetaTrader-Terminal nach "
-            "(M1-Chart öffnen und mit der Pos1-Taste nach links scrollen)."
+            " Das Terminal hat die Historie vom Broker angefordert, aber nicht rechtzeitig erhalten. "
+            "Prüfe in MetaTrader unter Extras → Optionen → Charts, ob „Max. Bars in der Historie“ und "
+            "„Max. Bars im Chart“ auf „Unbegrenzt“ stehen (danach MT5 neu starten) und versuche es erneut, "
+            "oder wähle einen späteren Zeitraum."
         )
         return msg
 

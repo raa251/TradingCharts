@@ -45,6 +45,7 @@ class Settings(BaseSettings):
     mt5_poll_interval_ms: int = 200
     mt5_health_interval_s: float = 2.0
     mt5_max_backoff_s: float = 15.0
+    mt5_history_wait_s: float = 25.0  # max. Wartezeit auf nachgeladene Historie
 
     # Kerzen-Limits
     candles_default_count: int = 1500

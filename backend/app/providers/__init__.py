@@ -16,6 +16,7 @@ def create_provider(settings: Settings) -> MarketDataProvider:
             poll_interval_s=settings.mt5_poll_interval_ms / 1000,
             health_interval_s=settings.mt5_health_interval_s,
             max_backoff_s=settings.mt5_max_backoff_s,
+            history_wait_s=settings.mt5_history_wait_s,
         )
     raise ValueError(f"Unbekannter Provider: {settings.provider!r}")
 

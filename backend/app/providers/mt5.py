@@ -88,6 +88,9 @@ class _Probe:
     server: Optional[str] = None
 
 
+OLD_RANGE_S = 3 * 86_400  # ältere Bereiche gelten als "Historie fehlt", nicht als Wochenende
+
+
 class Mt5Provider(MarketDataProvider):
     name = "metatrader5"
 
@@ -99,6 +102,7 @@ class Mt5Provider(MarketDataProvider):
         poll_interval_s: float = 0.2,
         health_interval_s: float = 2.0,
         max_backoff_s: float = 15.0,
+        history_wait_s: float = 25.0,
         mt5_module: Any = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
@@ -109,6 +113,7 @@ class Mt5Provider(MarketDataProvider):
         self._poll_interval = poll_interval_s
         self._health_interval = health_interval_s
         self._max_backoff = max_backoff_s
+        self._history_wait = history_wait_s
         self._clock = clock
 
         self._exec = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mt5")
@@ -387,6 +392,30 @@ class Mt5Provider(MarketDataProvider):
             return []
         return await self._run(self._candles_range_sync, symbol, timeframe, start, end, limit)
 
+    def _await_history(self, symbol: str, tf: int, date_from: datetime, date_to: datetime, *, old_range: bool) -> Any:
+        """Fehlende Historie vom Broker nachladen lassen und darauf warten.
+
+        Das Terminal lädt Historie nur asynchron nach. Ein Zugriff auf `copy_rates_from` ab dem
+        Bereichsanfang stößt den Download an. Bei weit zurückliegenden Bereichen warten wir bis
+        `history_wait_s`, sonst nur kurz (Wochenenden/Feiertage haben legitim keine Kerzen).
+        """
+        mt5 = self._mt5
+        deadline = time.monotonic() + (self._history_wait if old_range else 0.75)
+        if old_range:
+            logger.info("Historie %s %s ab %s fehlt, lade nach (bis zu %.0f s)", symbol, tf, date_from, self._history_wait)
+        rates = None
+        while True:
+            try:
+                mt5.copy_rates_from(symbol, tf, date_from, 1)  # stößt den Download an
+            except Exception:  # noqa: BLE001 - nur Anstoß, Fehler sind hier unkritisch
+                pass
+            rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
+            if rates is not None and len(rates) > 0:
+                return rates
+            if time.monotonic() >= deadline:
+                return rates
+            time.sleep(0.5 if old_range else 0.25)
+
     def _candles_range_sync(self, symbol: str, timeframe: Timeframe, start: int, end: int, limit: int) -> list[Candle]:
         mt5 = self._mt5
         self._ensure_symbol_sync(symbol)
@@ -395,12 +424,9 @@ class Mt5Provider(MarketDataProvider):
         date_from = datetime.fromtimestamp(start + offset, tz=timezone.utc)
         date_to = datetime.fromtimestamp(end + offset - 1, tz=timezone.utc)  # MT5: Ende ist inklusive
 
-        rates = None
-        for attempt in range(3):
-            rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
-            if rates is not None and len(rates) > 0:
-                break
-            time.sleep(0.25)  # das Terminal lädt fehlende Historie asynchron nach
+        rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
+        if rates is None or len(rates) == 0:
+            rates = self._await_history(symbol, tf, date_from, date_to, old_range=end < self._clock() - OLD_RANGE_S)
         if rates is None:
             code, msg = mt5.last_error()
             if code not in (1, 0):  # 1 = "Success": keine Daten, aber kein Fehler

@@ -28,7 +28,7 @@ def make_provider(fake: FakeMt5, **kw) -> Mt5Provider:
         poll_interval_s=0.01,
         health_interval_s=0.02,
         max_backoff_s=0.05,
-        **kw,
+        **{"history_wait_s": 0.3, **kw},
     )
 
 
@@ -310,3 +310,37 @@ async def test_missing_metatrader_package_does_not_crash(monkeypatch):
     assert p.status().state == ConnectionState.DISCONNECTED
     assert "MetaTrader5" in p.status().message
     await p.close()
+
+
+async def test_missing_history_is_downloaded_and_awaited(fake):
+    """Ältere Historie fehlt zunächst; das Terminal liefert sie erst nach dem Anstoß (copy_rates_from)."""
+    old = int(NOW) - 400 * 86_400
+    old -= old % 60
+    full = [
+        {"time": old + fake.server_offset + i * 60, "open": 1.0, "high": 1.1, "low": 0.9, "close": 1.05, "tick_volume": 1, "spread": 1, "real_volume": 0}
+        for i in range(5)
+    ]
+    state = {"polls": 0, "kicked": 0}
+    orig_range, orig_from = fake.copy_rates_range, fake.copy_rates_from
+
+    def range_(symbol, tf, a, b):
+        state["polls"] += 1
+        if state["kicked"] < 2:  # Download läuft noch
+            return []
+        return [r for r in full if int(a.timestamp()) <= r["time"] <= int(b.timestamp())]
+
+    def from_(symbol, tf, d, count):
+        state["kicked"] += 1
+        return orig_from(symbol, tf, d, count)
+
+    fake.copy_rates_range, fake.copy_rates_from = range_, from_
+    p = make_provider(fake, history_wait_s=5.0)
+    await p.connect()
+    try:
+        await wait_for(lambda: p.status().state == ConnectionState.CONNECTED)
+        got = await p.get_candles_range("EURUSD", Timeframe.M1, old, old + 300)
+    finally:
+        await p.close()
+    assert [c.time for c in got] == [old + i * 60 for i in range(5)]
+    assert state["kicked"] >= 2
+    fake.copy_rates_range, fake.copy_rates_from = orig_range, orig_from
