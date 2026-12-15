@@ -404,17 +404,23 @@ class Mt5Provider(MarketDataProvider):
         if old_range:
             logger.info("Historie %s %s ab %s fehlt, lade nach (bis zu %.0f s)", symbol, tf, date_from, self._history_wait)
         rates = None
-        while True:
-            try:
-                mt5.copy_rates_from(symbol, tf, date_from, 1)  # stößt den Download an
-            except Exception:  # noqa: BLE001 - nur Anstoß, Fehler sind hier unkritisch
-                pass
-            rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
-            if rates is not None and len(rates) > 0:
-                return rates
-            if time.monotonic() >= deadline:
-                return rates
-            time.sleep(0.5 if old_range else 0.25)
+        if old_range:
+            self.history_loading = {"symbol": symbol, "since": time.time(), "max_s": self._history_wait}
+        try:
+            while True:
+                try:
+                    mt5.copy_rates_from(symbol, tf, date_from, 1)  # stößt den Download an
+                except Exception:  # noqa: BLE001 - nur Anstoß, Fehler sind hier unkritisch
+                    pass
+                rates = mt5.copy_rates_range(symbol, tf, date_from, date_to)
+                if rates is not None and len(rates) > 0:
+                    return rates
+                if time.monotonic() >= deadline:
+                    return rates
+                time.sleep(0.5 if old_range else 0.25)
+        finally:
+            if old_range:
+                self.history_loading = None
 
     def _candles_range_sync(self, symbol: str, timeframe: Timeframe, start: int, end: int, limit: int) -> list[Candle]:
         mt5 = self._mt5

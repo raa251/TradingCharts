@@ -421,6 +421,18 @@ class ReplayService:
         self._sessions.clear()
 
     # -- Erzeugen ---------------------------------------------------------------------------------
+    def history_status(self) -> dict:
+        """Fortschritt des Historien-Nachladens (für die Anzeige im Frontend)."""
+        info = getattr(self._provider(), "history_loading", None)
+        if not info:
+            return {"loading": False}
+        return {
+            "loading": True,
+            "symbol": info["symbol"],
+            "elapsed_s": max(0.0, round(time.time() - info["since"], 1)),
+            "max_s": info["max_s"],
+        }
+
     async def create(
         self,
         user_id: int,

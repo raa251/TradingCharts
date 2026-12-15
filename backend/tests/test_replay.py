@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import math
 import random
 from datetime import datetime, timezone
@@ -578,3 +579,12 @@ def test_resume_keeps_candles_between_start_and_end(client):
     after = client.get(f"/api/replay/{st['id']}/candles", params={"timeframe": "M1", "count": 80}).json()["candles"]
     assert [c["time"] for c in after] == [c["time"] for c in before]  # lückenlos, identisch zur Originalsitzung
     assert st["now_time"] == saved["end_time"] and st["start_time"] == saved["start_time"]
+
+
+def test_history_status_endpoint_reports_loading(client, provider):
+    assert client.get("/api/replay/history-status").json()["loading"] is False
+    provider.history_loading = {"symbol": "EURUSD", "since": time.time() - 3, "max_s": 25.0}
+    body = client.get("/api/replay/history-status").json()
+    assert body["loading"] is True and body["symbol"] == "EURUSD" and body["max_s"] == 25.0 and body["elapsed_s"] >= 3
+    provider.history_loading = None
+    assert client.get("/api/replay/history-status").json()["loading"] is False

@@ -34,6 +34,8 @@ class MarketDataProvider(ABC):
 
     def __init__(self) -> None:
         self._status_listeners: list[StatusListener] = []
+        # Wird gesetzt, solange die Quelle fehlende Historie nachlädt: {symbol, since (Unix s), max_s}
+        self.history_loading: Optional[dict] = None
 
     # -- Lebenszyklus ---------------------------------------------------------
     @abstractmethod

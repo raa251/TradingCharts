@@ -373,8 +373,36 @@ export function useReplay({
     };
   }, [playing, playId, speed, step]);
 
+  // Fortschritt beim Nachladen fehlender Historie (solange ein Start/Fortsetzen läuft)
+  const [loadingNote, setLoadingNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!busy) {
+      setLoadingNote(null);
+      return;
+    }
+    let alive = true;
+    const poll = () =>
+      api
+        .historyStatus()
+        .then((h) => {
+          if (!alive) return;
+          setLoadingNote(
+            h.loading
+              ? `Lade Historie für ${h.symbol ?? "Symbol"} nach … ${Math.round(h.elapsed_s)} s (max. ${Math.round(h.max_s)} s)`
+              : null,
+          );
+        })
+        .catch(() => {});
+    const t = setInterval(poll, 1000);
+    return () => {
+      alive = false;
+      clearInterval(t);
+    };
+  }, [busy]);
+
   return {
     state,
+    loadingNote,
     playing,
     speed,
     busy,

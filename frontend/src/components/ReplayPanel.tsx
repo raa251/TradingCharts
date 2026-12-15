@@ -233,6 +233,11 @@ function StartTab({
         >
           {busy ? "Starte …" : "Backtest starten"}
         </button>
+        {busy && replay.loadingNote && (
+          <p role="status" className="text-xs text-amber-300">
+            {replay.loadingNote}
+          </p>
+        )}
       </section>
       <section className="space-y-2">
         <h3 className="text-xs font-semibold uppercase text-muted">

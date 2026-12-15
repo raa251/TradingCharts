@@ -84,6 +84,18 @@ async def create_replay(body: ReplayCreate, request: Request, user: AuthUser = D
     return session.state()
 
 
+class HistoryStatus(BaseModel):
+    loading: bool
+    symbol: Optional[str] = None
+    elapsed_s: float = 0
+    max_s: float = 0
+
+
+@router.get("/history-status", response_model=HistoryStatus)
+async def history_status(request: Request, user: AuthUser = Depends(require_user)) -> HistoryStatus:
+    return HistoryStatus(**_service(request).history_status())
+
+
 @router.get("", response_model=list[ReplayState])
 async def list_replays(request: Request, user: AuthUser = Depends(require_user)) -> list[ReplayState]:
     return [s.state() for s in _service(request).list(user.id)]

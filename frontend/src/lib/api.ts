@@ -223,6 +223,13 @@ export const api = {
   // -- Backtest (Replay): Zustand liegt im Backend, alle Daten enden am Replay-Zeitpunkt
   createReplay: (input: ReplayStartInput) =>
     request<ReplayState>("/api/replay", { method: "POST", body: input }),
+  historyStatus: () =>
+    request<{
+      loading: boolean;
+      symbol?: string | null;
+      elapsed_s: number;
+      max_s: number;
+    }>("/api/replay/history-status"),
   replayState: (id: string, signal?: AbortSignal) =>
     request<ReplayState>(`/api/replay/${encodeURIComponent(id)}`, { signal }),
   stepReplay: (
