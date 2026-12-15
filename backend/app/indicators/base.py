@@ -67,6 +67,8 @@ class Marker(BaseModel):
     price: Optional[float] = None
     #: Im Backtest hier automatisch pausieren (Stopppunkt); nur ein Hinweis, der Indikator löst nichts aus
     pause: bool = False
+    #: Außerhalb der Indikator-Zeiten (z. B. Session): im Chart sichtbar, löst aber nie einen Alarm aus
+    silent: bool = False
 
 
 class Zone(BaseModel):

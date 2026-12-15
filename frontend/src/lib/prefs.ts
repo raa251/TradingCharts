@@ -14,6 +14,8 @@ export interface Prefs {
   /** Chart-Hintergrund einfärben, solange ein Trade aktiv ist */
   tradeBg: boolean;
   tradeBgColor: string;
+  /** Bei Symbol-/Timeframe-Wechsel die Auto-Skalierung der Preisachse dauerhaft einschalten */
+  autoScaleOnChange: boolean;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -23,6 +25,7 @@ export const DEFAULT_PREFS: Prefs = {
   timezone: "local",
   tradeBg: true,
   tradeBgColor: "#2962ff",
+  autoScaleOnChange: false,
 };
 
 export function sanitizePrefs(raw: unknown): Prefs {
@@ -45,6 +48,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
       : DEFAULT_PREFS.defaultSpeed,
     timezone: r.timezone === "utc" ? "utc" : "local",
     tradeBg: typeof r.tradeBg === "boolean" ? r.tradeBg : DEFAULT_PREFS.tradeBg,
+    autoScaleOnChange: typeof r.autoScaleOnChange === "boolean" ? r.autoScaleOnChange : DEFAULT_PREFS.autoScaleOnChange,
     tradeBgColor:
       typeof r.tradeBgColor === "string" &&
       /^#[0-9a-fA-F]{6}$/.test(r.tradeBgColor)

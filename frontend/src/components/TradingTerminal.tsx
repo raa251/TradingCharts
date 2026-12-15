@@ -529,6 +529,7 @@ export function TradingTerminal({
             replayState={chartState}
             replayTrades={replay.tradesInfo?.trades}
             focus={replay.focus}
+            autoScaleOnChange={prefs.autoScaleOnChange}
             tradeBackground={{
               enabled: prefs.tradeBg,
               color: prefs.tradeBgColor,

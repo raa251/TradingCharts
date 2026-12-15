@@ -97,6 +97,8 @@ interface Props {
   tradeBackground?: { enabled: boolean; color: string };
   /** Chart zu diesem Zeitpunkt scrollen (n erhöhen, um erneut zu springen) */
   focus?: { time: number; n: number } | null;
+  /** Bei Symbol-/Timeframe-Wechsel die Auto-Skalierung dauerhaft einschalten */
+  autoScaleOnChange?: boolean;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
@@ -194,6 +196,7 @@ export function Chart({
   replayTrades,
   onModifyPosition,
   tradeBackground,
+  autoScaleOnChange,
   focus,
   onHover,
   onLastCandle,
@@ -223,6 +226,8 @@ export function Chart({
   }, []);
   const [autoScale, setAutoScale] = useState(true);
   const autoScaleRef = useRef(true);
+  const autoScaleOnChangeRef = useRef(false);
+  autoScaleOnChangeRef.current = autoScaleOnChange ?? false;
   const changeAutoScale = (on: boolean) => {
     autoScaleRef.current = on;
     setAutoScale(on);
@@ -581,9 +586,17 @@ export function Chart({
       noMoreRef.current = false;
       candlesRef.current = [];
       series.setData([]);
-      chart
-        .priceScale("right")
-        .applyOptions({ autoScale: autoScaleRef.current });
+      // Bei Symbol-/Timeframe-Wechsel wird immer einmal automatisch skaliert; optional bleibt die Automatik dauerhaft an
+      if (autoScaleOnChangeRef.current && !autoScaleRef.current) {
+        autoScaleRef.current = true;
+        setAutoScale(true);
+        try {
+          localStorage.setItem("tc-autoscale", "1");
+        } catch {
+          /* ignorieren */
+        }
+      }
+      chart.priceScale("right").applyOptions({ autoScale: true });
       callbacks.current.onLastCandle(null);
       callbacks.current.onHover(null);
     }
@@ -616,6 +629,10 @@ export function Chart({
               from: Math.max(0, n - VISIBLE_BARS),
               to: n + 8,
             });
+          // einmalige Skalierung abgeschlossen: manuell gewählten Zustand (Auto aus) wiederherstellen
+          requestAnimationFrame(() => {
+            if (!autoScaleRef.current) chartRef.current?.priceScale("right").applyOptions({ autoScale: false });
+          });
         }
 
         const pending = pendingRef.current;

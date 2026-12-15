@@ -413,3 +413,15 @@ def test_editing_condition_resets_baseline(env, a):
     assert r.status_code == 200 and r.json()["timeframes"] == ["M5"]
     wait_until(lambda: set(engine_state(a, env, alert["id"])) == {"M5"})
     assert {s.timeframe for s in env.provider.subs} == {Timeframe.M5}  # M1-Abo wurde freigegeben
+
+
+def test_fresh_markers_ignores_silent_markers_even_if_info_selected():
+    from app.services.alerts import fresh_markers
+
+    ms = [
+        Marker(time=10, kind="info", text="in", price=1.0),
+        Marker(time=20, kind="info", text="out", price=1.0, silent=True),
+        Marker(time=30, kind="buy", text="out buy", price=1.0, silent=True),
+    ]
+    got = fresh_markers(ms, 0, 100, {"buy", "sell", "info"})
+    assert [m.text for m in got] == ["in"]

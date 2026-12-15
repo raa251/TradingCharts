@@ -22,6 +22,7 @@ describe("sanitizePrefs", () => {
         timezone: "utc",
         tradeBg: false,
         tradeBgColor: "#112233",
+        autoScaleOnChange: true,
       }),
     ).toEqual({
       pauseOnClose: false,
@@ -30,6 +31,7 @@ describe("sanitizePrefs", () => {
       timezone: "utc",
       tradeBg: false,
       tradeBgColor: "#112233",
+      autoScaleOnChange: true,
     });
   });
 });

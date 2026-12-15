@@ -28,6 +28,7 @@ from sqlalchemy import delete, select
 
 from app.db import Database
 from app.db_models import Alert, AlertEvent
+from app.indicators.base import Marker
 from app.models import CandleEvent, MarketEvent, TickEvent, Timeframe
 from app.services.indicators import IndicatorService
 from app.services.market import MarketService
@@ -38,6 +39,11 @@ logger = logging.getLogger(__name__)
 PRICE_STREAM_TF = Timeframe.M1  # Ticks kommen über diesen Stream
 MAX_EVENTS_PER_USER = 500
 Handle = tuple[tuple[str, Timeframe], Callable[[MarketEvent], None]]
+
+
+def fresh_markers(markers: list[Marker], last_seen: int, target: int, signals: set[str]) -> list[Marker]:
+    """Neue, alarmrelevante Marker: im Zeitfenster, gewünschte Signalart und nicht stumm (außerhalb der Indikator-Zeiten)."""
+    return [m for m in markers if last_seen < m.time <= target and m.kind in signals and not m.silent]
 
 
 @dataclass
@@ -247,7 +253,7 @@ class AlertEngine:
                 return
 
             signals = set(cfg.get("signals") or ["buy", "sell"])
-            new = [m for m in result.markers if last_seen < m.time <= target and m.kind in signals]
+            new = fresh_markers(result.markers, last_seen, target, signals)
             await self._save_state(alert, timeframe, target)
             if new:
                 marker = new[-1]

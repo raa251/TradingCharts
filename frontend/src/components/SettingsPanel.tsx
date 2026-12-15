@@ -102,6 +102,12 @@ export function SettingsPanel({
       </section>
       <section className={sectionCls} aria-label="Allgemein">
         <h3 className={h}>Allgemein</h3>
+        <Check
+          label="Auto-Skalierung bei Symbol-/Timeframe-Wechsel einschalten"
+          hint="Einmal skaliert wird bei jedem Wechsel immer; mit dieser Option bleibt die Automatik danach dauerhaft aktiv."
+          checked={prefs.autoScaleOnChange}
+          onChange={(v) => set("autoScaleOnChange", v)}
+        />
         <label className="flex items-center justify-between gap-2 text-sm">
           Zeitzone der Anzeige
           <select

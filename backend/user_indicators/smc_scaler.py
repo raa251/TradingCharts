@@ -257,7 +257,7 @@ class SmcScalerIndicator(Indicator):
                 direction = "LONG" if active_long else "SHORT"
                 # Ist nur die Backtest-Pause aktiv (Alarm aus), bleibt der Marker ein reiner Hinweis ohne Alarm.
                 kind = ("buy" if active_long else "sell") if in_session and enabled else "info"
-                markers.append(Marker(time=c.time, kind=kind, text=f"{direction} IFVG {label}", price=price, pause=pause))
+                markers.append(Marker(time=c.time, kind=kind, text=f"{direction} IFVG {label}", price=price, pause=pause, silent=not in_session))
 
             # -- neuer HTF-FVG (sobald die dritte HTF-Kerze geschlossen ist) -------------------
             htf_c = aligned[i]

@@ -205,3 +205,11 @@ def test_pause_not_triggered_outside_session_hours(indicator: Indicator):
     res = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC",
               session_start=12, session_end=20)
     assert res.markers and not any(m.pause for m in res.markers)
+
+
+def test_markers_outside_session_are_silent(indicator: Indicator):
+    t0 = utc(10)
+    inside = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC", session_start=6, session_end=20)
+    outside = run(indicator, long_scenario(t0), Timeframe.M1, {Timeframe.M15: htf_candles(t0)}, session_tz="UTC", session_start=12, session_end=20)
+    assert inside.markers and not any(m.silent for m in inside.markers)
+    assert outside.markers and all(m.silent and m.kind == "info" for m in outside.markers)
