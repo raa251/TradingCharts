@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  logicalToX,
   applyPositionHandle,
   applyRectHandle,
   handleSpots,
@@ -143,5 +144,19 @@ describe("Anfasser (Box und Position)", () => {
     expect(hitHandle(spots, 30, 12, 9, 6)).toBe("t"); // Kante, nicht Mitte
     expect(hitHandle(spots, 110, 40, 9, 6)).toBe("r");
     expect(hitHandle(spots, 60, 35, 9, 6)).toBeNull(); // Innenfläche = Verschieben
+  });
+});
+
+describe("logicalToX", () => {
+  // wie Lightweight Charts: Nicht-Ganzzahlen ergeben 0
+  const coord = (l: number) => (Number.isInteger(l) ? 100 + l * 10 : 0);
+  it("interpoliert gebrochene Positionen zwischen zwei Kerzen", () => {
+    expect(logicalToX(coord, 5)).toBe(150);
+    expect(logicalToX(coord, 5.5)).toBe(155);
+    expect(logicalToX(coord, 113 + 1 / 3)).toBeCloseTo(100 + 113 * 10 + 10 / 3, 6);
+    expect(logicalToX(coord, -2.25)).toBeCloseTo(100 - 22.5, 6);
+  });
+  it("gibt null zurück, wenn der Chart keine Koordinate liefert", () => {
+    expect(logicalToX(() => null, 3.5)).toBeNull();
   });
 });

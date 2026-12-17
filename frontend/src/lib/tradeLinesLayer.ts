@@ -222,7 +222,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
     if (logical === null) return null;
     return this.chart
       .timeScale()
-      .logicalToCoordinate(Math.floor(logical) as never);
+      .logicalToCoordinate(Math.floor(logical) as never); // bewusst auf die Kerze gerundet
   }
 
   private drawTrades(

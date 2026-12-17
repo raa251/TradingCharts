@@ -19,6 +19,7 @@ import {
   distToSegment,
   fibPrices,
   logicalToTime,
+  logicalToX,
   isPosition,
   newDrawingId,
   timeToLogical,
@@ -187,7 +188,8 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
   private toPx(p: DrawPoint): Px | null {
     const logical = timeToLogical(p.time, this.getBars(), this.getStep());
     if (logical === null) return null;
-    const x = this.chart.timeScale().logicalToCoordinate(logical as never);
+    const ts = this.chart.timeScale();
+    const x = logicalToX((l) => ts.logicalToCoordinate(l as never), logical);
     const y = this.series.priceToCoordinate(p.price);
     return x === null || y === null ? null : { x, y };
   }

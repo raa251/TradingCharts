@@ -84,6 +84,19 @@ export function logicalToTime(logical: number, bars: readonly number[], step: nu
   return bars[i] + (l - i) * (bars[i + 1] - bars[i]);
 }
 
+/**
+ * x-Koordinate zu einem (auch gebrochenen) logischen Index. `logicalToCoordinate` von Lightweight Charts
+ * liefert für Nicht-Ganzzahlen stumpf 0 – deshalb zwischen den benachbarten ganzzahligen Kerzen interpolieren.
+ */
+export function logicalToX(coordOf: (logical: number) => number | null, logical: number): number | null {
+  const i = Math.floor(logical);
+  const a = coordOf(i);
+  if (a === null) return null;
+  if (logical === i) return a;
+  const b = coordOf(i + 1);
+  return b === null ? null : a + (logical - i) * (b - a);
+}
+
 // ---- Treffertest (Pixel-Koordinaten) ------------------------------------------------------------
 
 export function distToSegment(px: number, py: number, x1: number, y1: number, x2: number, y2: number): number {
