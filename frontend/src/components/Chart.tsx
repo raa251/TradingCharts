@@ -270,6 +270,7 @@ export function Chart({
   const seriesRef = useRef<ISeriesApi<"Candlestick"> | null>(null);
   const layersRef = useRef<IndicatorLayers | null>(null);
   const drawRef = useRef<DrawingsLayer | null>(null);
+  const drawingsRef = useRef<Drawing[]>([]);
   const linesRef = useRef<TradeLinesLayer | null>(null);
   const modifyRef = useRef(onModifyPosition);
   modifyRef.current = onModifyPosition;
@@ -335,17 +336,17 @@ export function Chart({
     [],
   );
 
-  const loadOlder = async () => {
+  const loadOlder = async (): Promise<number> => {
     const chart = chartRef.current;
     const series = seriesRef.current;
     const first = candlesRef.current[0];
     const { symbol: sym, timeframe: tf } = current.current;
-    if (!chart || !series || !first || !sym) return;
+    if (!chart || !series || !first || !sym) return 0;
     if (loadingMoreRef.current || noMoreRef.current || !loadedRef.current)
-      return;
+      return 0;
     if (candlesRef.current.length >= MAX_CANDLES) {
       noMoreRef.current = true;
-      return;
+      return 0;
     }
     const requestId = requestRef.current;
     loadingMoreRef.current = true;
@@ -356,7 +357,7 @@ export function Chart({
         count: PAGE_CANDLES,
         before: first.time,
       });
-      if (requestId !== requestRef.current) return;
+      if (requestId !== requestRef.current) return 0;
       const added = prependOlder(candlesRef.current, res.candles);
       if (added === 0 || res.candles.length < PAGE_CANDLES)
         noMoreRef.current = true;
@@ -371,10 +372,29 @@ export function Chart({
               to: range.to + added,
             });
       }
+      return added;
     } catch {
       /* nächster Scroll versucht es erneut */
+      return 0;
     } finally {
       loadingMoreRef.current = false;
+    }
+  };
+
+  // Zeichnungen aus feineren Timeframes können älter sein als die geladenen Kerzen (z. B. M1 auf M15):
+  // Historie nachladen, bis die älteste Zeichnung abgedeckt ist, sonst landet sie außerhalb am linken Rand.
+  const coverDrawings = async () => {
+    for (let i = 0; i < 20; i++) {
+      const first = candlesRef.current[0];
+      const list = drawingsRef.current;
+      if (!first || !loadedRef.current || noMoreRef.current || list.length === 0) return;
+      const oldest = Math.min(...list.flatMap((d) => d.points.map((p) => p.time)));
+      if (!(oldest < first.time)) return;
+      if (loadingMoreRef.current) {
+        await new Promise((r) => setTimeout(r, 200));
+        continue;
+      }
+      if ((await loadOlder()) === 0) return;
     }
   };
 
@@ -532,7 +552,12 @@ export function Chart({
   useEffect(() => {
     drawRef.current?.setCallbacks(drawingCallbacks);
   }, [drawingCallbacks]);
-  useEffect(() => drawRef.current?.setDrawings(drawings), [drawings]);
+  drawingsRef.current = drawings;
+  useEffect(() => {
+    drawRef.current?.setDrawings(drawings);
+    void coverDrawings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawings]);
   useEffect(() => drawRef.current?.setTool(drawTool), [drawTool]);
   useEffect(
     () => drawRef.current?.setSelected(selectedDrawingId),
@@ -643,6 +668,7 @@ export function Chart({
           candlesRef.current[candlesRef.current.length - 1] ?? null,
         );
         void tryFocus();
+        void coverDrawings();
         callbacks.current.onLoadState({
           loading: false,
           error:
