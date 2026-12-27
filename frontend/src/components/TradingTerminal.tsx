@@ -18,6 +18,7 @@ import { DrawingToolbar } from "@/components/DrawingToolbar";
 import { PositionDialog } from "@/components/PositionDialog";
 import { ReplayBar } from "@/components/ReplayBar";
 import { ReplayPanel } from "@/components/ReplayPanel";
+import { EndReplayDialog } from "@/components/EndReplayDialog";
 import { IndicatorLegend } from "@/components/IndicatorLegend";
 import { useChartTheme } from "@/hooks/useChartTheme";
 import { useDrawings } from "@/hooks/useDrawings";
@@ -387,11 +388,14 @@ export function TradingTerminal({
 
   const changeSymbol = (name: string, newDigits: number) => {
     if (name === symbol) return;
-    if (replayActive) replay.stop(); // Backtest gehört zu einem Symbol
-    setSymbol(name);
-    setDigits(newDigits);
-    setTick(null);
-    setStreamError(null);
+    const apply = () => {
+      if (replayActive) replay.stop(); // Backtest gehört zu einem Symbol
+      setSymbol(name);
+      setDigits(newDigits);
+      setTick(null);
+      setStreamError(null);
+    };
+    replay.guardEnd(apply);
   };
 
   const changeTimeframe = (tf: Timeframe) => {
@@ -481,7 +485,7 @@ export function TradingTerminal({
             {authEnabled && (
               <button
                 type="button"
-                onClick={onLogout}
+                onClick={() => replay.guardEnd(onLogout)}
                 title={`Angemeldet als ${username}`}
                 className="hidden rounded px-2 py-1 text-xs text-muted hover:bg-hover hover:text-text md:block"
               >
@@ -502,7 +506,7 @@ export function TradingTerminal({
           {authEnabled && (
             <button
               type="button"
-              onClick={onLogout}
+              onClick={() => replay.guardEnd(onLogout)}
               className="shrink-0 rounded px-2 py-1 text-xs text-muted"
             >
               Abmelden
@@ -625,7 +629,7 @@ export function TradingTerminal({
               onSpeed={replay.setSpeed}
               onStep={(unit) => void replay.step(unit, 1)}
               onRewind={(unit) => void replay.rewind(unit, 1)}
-              onStop={replay.stop}
+              onStop={() => replay.guardEnd(replay.stop)}
               review={replay.reviewing}
               onContinue={replay.continueFromReview}
               toast={replay.toast}
@@ -714,6 +718,7 @@ export function TradingTerminal({
           </aside>
         )}
       </main>
+      {replay.pendingEnd && <EndReplayDialog replay={replay} />}
     </div>
   );
 }

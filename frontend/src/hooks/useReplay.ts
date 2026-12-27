@@ -15,6 +15,7 @@ import type {
 } from "@/lib/types";
 
 const STORAGE_KEY = "tc-replay-id";
+const UNSAVED_KEY = "tc-replay-unsaved";
 
 interface Options {
   timeframe: Timeframe;
@@ -67,6 +68,19 @@ export function useReplay({
   );
 
   const idRef = useRef<string | null>(null);
+  // Ungespeicherte Handelsänderungen (überlebt ein Neuladen der Seite)
+  const [dirty, setDirtyState] = useState(false);
+  const setDirty = useCallback((v: boolean) => {
+    setDirtyState(v);
+    try {
+      if (v && idRef.current) sessionStorage.setItem(UNSAVED_KEY, idRef.current);
+      else sessionStorage.removeItem(UNSAVED_KEY);
+    } catch {
+      /* sessionStorage nicht verfügbar */
+    }
+  }, []);
+  // Aktion, die den laufenden Backtest beenden würde und auf die Rückfrage wartet
+  const [pendingEnd, setPendingEnd] = useState<{ run: () => void } | null>(null);
   const timeframeRef = useRef(timeframe);
   timeframeRef.current = timeframe;
   const onCandlesRef = useRef(onCandles);
@@ -109,6 +123,11 @@ export function useReplay({
       .then((s) => {
         remember(s.id);
         setState(s);
+        try {
+          setDirtyState(sessionStorage.getItem(UNSAVED_KEY) === s.id);
+        } catch {
+          /* ignorieren */
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) remember(null);
@@ -126,6 +145,7 @@ export function useReplay({
         const s = await api.createReplay(input);
         if (previous) api.deleteReplay(previous).catch(() => {});
         remember(s.id);
+        setDirty(false);
         setPlaying(false);
         setReviewing(false);
         setState(s);
@@ -152,6 +172,7 @@ export function useReplay({
         const s = await api.resumeBacktest(runId);
         if (previous) api.deleteReplay(previous).catch(() => {});
         remember(s.id);
+        setDirty(false);
         setPlaying(false);
         setState(s);
         setReviewing(opts?.review === true);
@@ -171,6 +192,7 @@ export function useReplay({
     setReviewing(false);
     const id = idRef.current;
     remember(null);
+    setDirty(false);
     setPlaying(false);
     setState(null);
     setError(null);
@@ -303,6 +325,7 @@ export function useReplay({
       setError(null);
       try {
         const res = await fn(id);
+        setDirty(true);
         await refresh();
         return res;
       } catch (e) {
@@ -348,10 +371,42 @@ export function useReplay({
     [act],
   );
   const save = useCallback(
-    async (name: string): Promise<SavedBacktest | null> =>
-      act((id) => api.saveBacktest(id, { name })),
-    [act],
+    async (name: string): Promise<SavedBacktest | null> => {
+      const saved = await act((id) => api.saveBacktest(id, { name }));
+      if (saved) setDirty(false);
+      return saved;
+    },
+    [act, setDirty],
   );
+
+  // Speichern geht nur mit Trades oder offenen Positionen
+  const unsaved =
+    dirty && !!state && (state.trades_count > 0 || state.positions.length > 0);
+  const unsavedRef = useRef(unsaved);
+  unsavedRef.current = unsaved;
+  /** Führt `run` sofort aus oder fragt vorher nach, wenn dabei Ergebnisse verloren gingen. */
+  const guardEnd = useCallback((run: () => void) => {
+    if (!unsavedRef.current) return run();
+    setPlaying(false);
+    setError(null);
+    setPendingEnd({ run });
+  }, []);
+  const cancelEnd = useCallback(() => setPendingEnd(null), []);
+  const confirmEnd = () => {
+    setPendingEnd(null);
+    pendingEnd?.run();
+  };
+
+  // Tab schließen / Seite neu laden
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsaved]);
 
   // Wiedergabe: nächster Schritt erst nach der Antwort des vorherigen (kein Stau bei langsamem Backend)
   const playId = state?.id;
@@ -429,6 +484,11 @@ export function useReplay({
     deleteTrade,
     setBalance,
     save,
+    unsaved,
+    pendingEnd: pendingEnd !== null,
+    guardEnd,
+    cancelEnd,
+    confirmEnd,
     setError,
     clearError: () => setError(null),
   };

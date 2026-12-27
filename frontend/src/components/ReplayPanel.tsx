@@ -107,21 +107,13 @@ export function ReplayPanel({
       {tab === "saved" && (
         <SavedBacktests
           refreshKey={savedKey}
-          onResume={(id) => void replay.resume(id)}
+          onResume={(id) => replay.guardEnd(() => void replay.resume(id))}
           onReview={(id, time) => {
             const st = replay.state;
             if (st && st.run_id === id) return replay.focusTime(time); // läuft bereits
-            if (
-              st &&
-              !replay.reviewing &&
-              st.run_id == null &&
-              st.trades_count > 0 &&
-              !window.confirm(
-                "Der aktive, noch nicht gespeicherte Backtest wird dabei beendet. Fortfahren?",
-              )
-            )
-              return;
-            void replay.resume(id, { review: true, focus: time });
+            replay.guardEnd(
+              () => void replay.resume(id, { review: true, focus: time }),
+            );
           }}
         />
       )}
@@ -152,16 +144,19 @@ function StartTab({
     if (start > Date.now() / 1000 - 3600)
       return setLocalError("Der Zeitpunkt muss in der Vergangenheit liegen.");
     setLocalError(null);
-    void replay.start({ symbol, start });
+    replay.guardEnd(() => void replay.start({ symbol, start }));
   };
   const startRandom = () => {
     if (!symbol) return;
     setLocalError(null);
-    void replay.start({
-      symbol,
-      random: true,
-      ...randomBounds(range, Date.now() / 1000),
-    });
+    replay.guardEnd(
+      () =>
+        void replay.start({
+          symbol,
+          random: true,
+          ...randomBounds(range, Date.now() / 1000),
+        }),
+    );
   };
 
   return (
@@ -186,7 +181,7 @@ function StartTab({
           )}
           <button
             type="button"
-            onClick={replay.stop}
+            onClick={() => replay.guardEnd(replay.stop)}
             className="mt-2 rounded bg-hover px-2 py-1 hover:opacity-90"
           >
             Backtest beenden

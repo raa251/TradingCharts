@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => ({
   replayTrades: vi.fn(),
   openPosition: vi.fn(),
   resumeBacktest: vi.fn(),
+  saveBacktest: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
@@ -255,5 +256,37 @@ describe("useReplay", () => {
       ).toBe(false);
     });
     expect(result.current.error).toContain("Stopp");
+  });
+});
+
+describe("useReplay: Rückfrage vor dem Beenden", () => {
+  it("fragt nur bei ungespeicherten Trades nach", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.openPosition.mockResolvedValue({});
+    mocks.replayState.mockResolvedValue(state({ trades_count: 1 }));
+    mocks.saveBacktest.mockResolvedValue({ id: 1 });
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M1", onCandles: () => {} }),
+    );
+    await act(() => result.current.start({ symbol: "EURUSD", start: 1000 }));
+
+    const run = vi.fn();
+    act(() => result.current.guardEnd(run));
+    expect(run).toHaveBeenCalledTimes(1); // noch nichts zu verlieren
+
+    await act(() =>
+      result.current.openPosition({ side: "long", lots: 1, sl: null, tp: null }),
+    );
+    expect(result.current.unsaved).toBe(true);
+    act(() => result.current.guardEnd(run));
+    expect(result.current.pendingEnd).toBe(true);
+    expect(run).toHaveBeenCalledTimes(1);
+    act(() => result.current.cancelEnd());
+    expect(run).toHaveBeenCalledTimes(1);
+
+    await act(() => result.current.save("x"));
+    expect(result.current.unsaved).toBe(false);
+    act(() => result.current.guardEnd(run));
+    expect(run).toHaveBeenCalledTimes(2);
   });
 });
