@@ -54,6 +54,10 @@ Ohne laufendes MT5 bleibt die Website benutzbar: Der Status zeigt „MT5 getrenn
 **Eigene Indikatoren**: Python-Dateien in `backend/user_indicators/` (Vorlage `_template.py`), Panel „Indikatoren“ → „Plugins neu laden“.
 Ein Indikator fordert weitere Timeframes über `extra_timeframes()` an; das Backend holt sie und richtet sie ohne Lookahead aus.
 
+## Version
+
+Ganz unten in „⚙ Einstellungen“ stehen Commit und Commit-Datum von Oberfläche (Stand beim Build) und Server (Stand beim Start) zum Vergleich mit GitHub. Nach `git pull` das Frontend neu bauen (`cd frontend; npm run build`) und dann `start-server.bat` starten.
+
 ## Konfiguration
 
 Siehe `backend/.env.example`. Wichtig:
@@ -74,6 +78,7 @@ Siehe `backend/.env.example`. Wichtig:
 | Endpoint | Zweck |
 |---|---|
 | `GET /api/health` | Backend-Liveness |
+| `GET /api/version` | Version und Git-Stand des laufenden Backends |
 | `GET /api/market/status` | Verbindungsstatus der Datenquelle |
 | `GET /api/market/symbols` | Symbole (`search`, `visible_only`, `limit`) |
 | `GET /api/market/candles` | Historie (`symbol`, `timeframe`, `count`, `before`) |

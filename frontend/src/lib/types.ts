@@ -361,3 +361,10 @@ export interface UsageSummary {
   total_backtest: number;
   days: { day: string; chart: number; backtest: number }[];
 }
+
+export interface BuildInfo {
+  version: string;
+  commit: string | null;
+  commit_date: string | null;
+  dirty: boolean;
+}

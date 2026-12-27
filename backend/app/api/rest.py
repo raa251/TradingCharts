@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field
 
 from app import __version__
 from app.auth import require_user
+from app.build_info import BUILD_INFO, BuildInfo
 from app.indicators.base import IndicatorMeta, IndicatorResult
 import asyncio
 
@@ -25,6 +26,12 @@ def _service(request: Request) -> MarketService:
 async def health() -> dict[str, str]:
     """Liveness des Backends (unabhängig von MT5)."""
     return {"status": "ok", "version": __version__}
+
+
+@protected.get("/version", response_model=BuildInfo)
+async def version() -> BuildInfo:
+    """Git-Stand des laufenden Backends."""
+    return BUILD_INFO
 
 
 @protected.get("/market/status", response_model=ConnectionStatus)

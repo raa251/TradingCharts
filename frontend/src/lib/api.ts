@@ -3,6 +3,7 @@ import type {
   AlertEventItem,
   AlertInput,
   AlertItem,
+  BuildInfo,
   CandlesResponse,
   Candle,
   ConnectionStatus,
@@ -115,6 +116,7 @@ function query(
 
 export const api = {
   // -- Anmeldung
+  version: (signal?: AbortSignal) => request<BuildInfo>("/api/version", { signal }),
   me: (signal?: AbortSignal) => request<Me>("/api/auth/me", { signal }),
   login: (username: string, password: string) =>
     request<Me>("/api/auth/login", {

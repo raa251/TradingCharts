@@ -1,6 +1,7 @@
 "use client";
 
 import { ChartSettings } from "@/components/ChartSettings";
+import { VersionInfo } from "@/components/VersionInfo";
 import type { ChartTheme } from "@/lib/chartTheme";
 import type { Prefs } from "@/lib/prefs";
 import { SPEEDS } from "@/lib/replay";
@@ -130,6 +131,7 @@ export function SettingsPanel({
           onReset={onResetTheme}
         />
       </section>
+      <VersionInfo />
     </div>
   );
 }

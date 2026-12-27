@@ -125,3 +125,8 @@ def test_cors_only_for_allowed_origin(client):
     assert ok.headers.get("access-control-allow-origin") == "http://localhost:3000"
     bad = client.get("/api/health", headers={"Origin": "http://evil.example"})
     assert "access-control-allow-origin" not in bad.headers
+
+
+def test_version_endpoint(client):
+    data = client.get("/api/version").json()
+    assert data["version"] and "commit" in data and "dirty" in data
