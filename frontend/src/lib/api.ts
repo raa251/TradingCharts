@@ -249,7 +249,7 @@ export const api = {
     }),
   rewindReplay: (
     id: string,
-    body: { steps?: number; unit?: "m1" | "candle"; timeframe: Timeframe },
+    body: { steps?: number; unit?: "m1" | "candle" | "to"; timeframe: Timeframe; to?: number },
   ) =>
     request<ReplayStep>(`/api/replay/${encodeURIComponent(id)}/rewind`, {
       method: "POST",

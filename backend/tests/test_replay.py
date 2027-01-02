@@ -487,6 +487,34 @@ def test_api_rewind_stops_at_start_and_at_last_trade(client):
     assert blocked.status_code == 422 and "Trade" in blocked.json()["message"]
 
 
+def test_api_jump_to_candle(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    client.post(f"/api/replay/{rid}/step", json={"steps": 200, "timeframe": "M1"})
+    url = f"/api/replay/{rid}/rewind"
+    target = utc(3, 10, 0)
+
+    r = client.post(url, json={"unit": "to", "to": target, "timeframe": "M15"})
+    assert r.status_code == 200
+    assert r.json()["state"]["now_time"] == target + 900  # gewählte Kerze ist vollständig sichtbar
+    last = client.get(f"/api/replay/{rid}/candles", params={"timeframe": "M15", "count": 2}).json()["candles"][-1]
+    assert last["time"] == target and last["closed"]
+
+    later = client.post(url, json={"unit": "to", "to": utc(3, 11, 0), "timeframe": "M15"})
+    assert later.status_code == 422 and "vor dem aktuellen" in later.json()["message"]
+    early = client.post(url, json={"unit": "to", "to": utc(3, 8, 0), "timeframe": "M15"})
+    assert early.status_code == 422 and "Startpunkt" in early.json()["message"]
+    assert client.post(url, json={"unit": "to", "timeframe": "M15"}).status_code == 422
+
+
+def test_api_jump_to_candle_not_before_last_trade(client):
+    rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
+    client.post(f"/api/replay/{rid}/step", json={"steps": 30, "timeframe": "M1"})
+    client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})
+    client.post(f"/api/replay/{rid}/step", json={"steps": 30, "timeframe": "M1"})
+    r = client.post(f"/api/replay/{rid}/rewind", json={"unit": "to", "to": utc(3, 9, 10), "timeframe": "M1"})
+    assert r.status_code == 422 and "Trade" in r.json()["message"]
+
+
 def test_api_resume_saved_run_and_update_on_save(client):
     rid = client.post("/api/replay", json={"symbol": "EURUSD", "start": utc(3, 9, 0)}).json()["id"]
     client.post(f"/api/replay/{rid}/positions", json={"side": "long", "lots": 1})

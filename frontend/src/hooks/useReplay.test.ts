@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   openPosition: vi.fn(),
   resumeBacktest: vi.fn(),
   saveBacktest: vi.fn(),
+  rewindReplay: vi.fn(),
 }));
 vi.mock("@/lib/api", () => {
   class ApiError extends Error {
@@ -59,6 +60,30 @@ beforeEach(() => {
 });
 
 describe("useReplay", () => {
+  it("springt zu einer gewählten Kerze und meldet abgelehnte Ziele", async () => {
+    mocks.createReplay.mockResolvedValue(state());
+    mocks.rewindReplay.mockResolvedValueOnce({ state: state({ now_time: 1300 }) });
+    const { result } = renderHook(() =>
+      useReplay({ timeframe: "M5", onCandles: vi.fn() }),
+    );
+    await act(async () => {
+      await result.current.start({ symbol: "EURUSD", start: 1000 });
+    });
+    await act(async () => {
+      expect(await result.current.jumpTo(1200)).toBe(true);
+    });
+    expect(mocks.rewindReplay).toHaveBeenCalledWith("r1", { unit: "to", to: 1200, timeframe: "M5" });
+    expect(result.current.jumpCount).toBe(1);
+    expect(result.current.rewindCount).toBe(1);
+
+    mocks.rewindReplay.mockRejectedValueOnce(new Error("vor dem Startpunkt"));
+    await act(async () => {
+      expect(await result.current.jumpTo(1)).toBe(false);
+    });
+    expect(result.current.error).toBe("vor dem Startpunkt");
+    expect(result.current.jumpCount).toBe(1);
+  });
+
   it("startet und liefert Kerzen beim Schritt", async () => {
     mocks.createReplay.mockResolvedValue(state());
     const onCandles = vi.fn();

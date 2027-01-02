@@ -10,6 +10,7 @@ import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
+  LineStyle,
   createChart,
   type CandlestickData,
   type IChartApi,
@@ -99,6 +100,10 @@ interface Props {
   focus?: { time: number; n: number } | null;
   /** Bei Symbol-/Timeframe-Wechsel die Auto-Skalierung dauerhaft einschalten */
   autoScaleOnChange?: boolean;
+  /** Gesetzt = Auswahlmodus: ein Klick meldet die Öffnungszeit der angeklickten Kerze */
+  onPickCandle?: ((time: number) => void) | null;
+  /** Erhöhen, damit nach dem nächsten Neuladen an die letzte Kerze gescrollt wird */
+  jumpCount?: number;
   onHover: (bar: OhlcBar | null) => void;
   onLastCandle: (candle: Candle | null) => void;
   onLoadState: (state: LoadState) => void;
@@ -198,6 +203,8 @@ export function Chart({
   tradeBackground,
   autoScaleOnChange,
   focus,
+  onPickCandle,
+  jumpCount = 0,
   onHover,
   onLastCandle,
   onLoadState,
@@ -293,6 +300,9 @@ export function Chart({
   drawCbRef.current = drawingCallbacks;
   const replayRef = useRef(replayId);
   replayRef.current = replayId;
+  const pickRef = useRef(onPickCandle);
+  pickRef.current = onPickCandle;
+  const jumpedRef = useRef(jumpCount);
 
   const applyLive = (candle: Candle) => {
     const series = seriesRef.current;
@@ -463,6 +473,10 @@ export function Chart({
       });
     });
 
+    chart.subscribeClick((param) => {
+      if (param.time !== undefined) pickRef.current?.(param.time as number);
+    });
+
     chart.timeScale().subscribeVisibleLogicalRangeChange((range) => {
       if (range && loadedRef.current && range.from < LOAD_MORE_THRESHOLD)
         void loadOlder();
@@ -572,6 +586,20 @@ export function Chart({
     [drawStyle],
   );
 
+  // Auswahlmodus: Zeichnungen/Handelslinien sperren und die senkrechte Fadenkreuzlinie hervorheben
+  const picking = !!onPickCandle;
+  useEffect(() => {
+    if (drawRef.current) drawRef.current.locked = picking;
+    if (linesRef.current) linesRef.current.locked = picking;
+    chartRef.current?.applyOptions({
+      crosshair: {
+        vertLine: picking
+          ? { color: "#2962ff", width: 2, style: LineStyle.Solid }
+          : { color: "#9598A1", width: 1, style: LineStyle.LargeDashed },
+      },
+    });
+  }, [picking]);
+
   // Indikatoren zeichnen: nur sichtbare mit Ergebnis; alles andere wird entfernt
   useEffect(() => {
     const layers = layersRef.current;
@@ -645,6 +673,12 @@ export function Chart({
         series.setData(list.map(toBar));
         loadedRef.current = true;
         shownKeyRef.current = key;
+
+        // Nach "Zu Kerze springen": gewählte Kerze rechts zeigen, auch wenn vorher weit zurückgescrollt war
+        if (jumpedRef.current !== jumpCount) {
+          jumpedRef.current = jumpCount;
+          chart.timeScale().scrollToPosition(8, false);
+        }
 
         if (isNewView && list.length > 0) {
           const n = list.length;

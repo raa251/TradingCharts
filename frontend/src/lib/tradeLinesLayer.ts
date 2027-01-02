@@ -171,7 +171,11 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
     return null;
   }
 
+  /** Gesperrt, solange im Chart eine Kerze ausgewählt wird (Klicks gehören dann dem Chart). */
+  locked = false;
+
   private readonly onTouchStart = (e: TouchEvent): void => {
+    if (this.locked) return;
     const t = e.touches[0];
     const y = t && this.localY(t.clientX, t.clientY);
     if (y !== null && y !== undefined && this.hit(y))
@@ -179,6 +183,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
   };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.locked) return;
     if (e.button !== 0 || this.positions.length === 0) return;
     const y = this.localY(e.clientX, e.clientY);
     if (y === null) return;

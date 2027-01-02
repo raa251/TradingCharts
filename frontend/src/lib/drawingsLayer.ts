@@ -304,13 +304,18 @@ export class DrawingsLayer implements ISeriesPrimitive<Time> {
 
   // ---- Ereignisse ------------------------------------------------------------------------------
 
+  /** Gesperrt, solange im Chart eine Kerze ausgewählt wird (Klicks gehören dann dem Chart). */
+  locked = false;
+
   private readonly onTouchStart = (e: TouchEvent): void => {
+    if (this.locked) return;
     const t = e.touches[0];
     const px = t && this.eventPx(t.clientX, t.clientY);
     if (px && this.wants(px)) e.stopPropagation();
   };
 
   private readonly onPointerDown = (e: PointerEvent): void => {
+    if (this.locked) return;
     if (e.button !== 0) return;
     const px = this.eventPx(e.clientX, e.clientY);
     if (!px) return;

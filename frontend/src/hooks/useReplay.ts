@@ -56,6 +56,8 @@ export function useReplay({
   } | null>(null);
   const [rewindCount, setRewindCount] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  // erhöht sich je Sprung: der Chart scrollt dann an die neue letzte Kerze
+  const [jumpCount, setJumpCount] = useState(0);
   // Review-Modus: gespeicherten Backtest ansehen, ohne ihn fortzusetzen (Schritte/Handel gesperrt)
   const [reviewing, setReviewing] = useState(false);
   const reviewRef = useRef(false);
@@ -275,6 +277,33 @@ export function useReplay({
     }
   }, []);
 
+  /** Zu einer im Chart angeklickten Kerze zurückspringen; sie ist danach die letzte sichtbare. */
+  const jumpTo = useCallback(async (time: number) => {
+    const id = idRef.current;
+    if (!id || reviewRef.current) return false;
+    if (stepping.current) return false;
+    stepping.current = true;
+    setPlaying(false);
+    setError(null);
+    try {
+      const res = await api.rewindReplay(id, {
+        unit: "to",
+        to: time,
+        timeframe: timeframeRef.current,
+      });
+      if (idRef.current !== id) return false;
+      setState(res.state);
+      setRewindCount((n) => n + 1);
+      setJumpCount((n) => n + 1);
+      return true;
+    } catch (e) {
+      setError(message(e, "Springen fehlgeschlagen"));
+      return false;
+    } finally {
+      stepping.current = false;
+    }
+  }, []);
+
   // Trade-Liste und Statistik nachladen, wenn sich die Zahl der Trades oder das Startkapital ändert
   const tradesKey = state
     ? `${state.id}|${state.trades_count}|${state.initial_balance}`
@@ -478,6 +507,8 @@ export function useReplay({
     step,
     rewind,
     rewindCount,
+    jumpTo,
+    jumpCount,
     openPosition,
     modifyPosition,
     closePosition,

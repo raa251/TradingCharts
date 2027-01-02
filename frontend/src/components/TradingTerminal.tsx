@@ -231,6 +231,25 @@ export function TradingTerminal({
   };
   const replayId = replay.state?.id ?? null;
   const replayActive = replayId !== null;
+  // "Zu Kerze springen": nächster Klick im Chart wählt das Ziel
+  const [picking, setPicking] = useState(false);
+  const startPicking = (on: boolean) => {
+    setPicking(on);
+    if (on) {
+      replay.setPlaying(false);
+      replay.clearError();
+      setDrawTool(null);
+      setDraft(null);
+    }
+  };
+  // Wiedergabe, Review, Ende oder Symbolwechsel brechen die Auswahl ab
+  useEffect(() => setPicking(false), [replayId, symbol, replay.playing, replay.reviewing]);
+  useEffect(() => {
+    if (!picking) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPicking(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [picking]);
   useUsageHeartbeat(replayActive ? "backtest" : "chart", replayId, replay.playing);
   const replayActiveRef = useRef(false);
   replayActiveRef.current = replayActive;
@@ -533,6 +552,15 @@ export function TradingTerminal({
             replayState={chartState}
             replayTrades={replay.tradesInfo?.trades}
             focus={replay.focus}
+            jumpCount={replay.jumpCount}
+            onPickCandle={
+              picking
+                ? (time) => {
+                    // bei ungültiger Wahl bleibt der Modus aktiv, die Meldung steht in der Steuerleiste
+                    void replay.jumpTo(time).then((ok) => ok && setPicking(false));
+                  }
+                : null
+            }
             autoScaleOnChange={prefs.autoScaleOnChange}
             tradeBackground={{
               enabled: prefs.tradeBg,
@@ -618,6 +646,17 @@ export function TradingTerminal({
               </button>
             </div>
           )}
+          {picking && (
+            <div
+              className="absolute left-1/2 top-2 z-30 flex max-w-[95%] -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-lg border border-accent bg-panel/95 px-3 py-1.5 text-xs shadow-xl"
+              data-testid="pick-bar"
+            >
+              <span>Kerze im Chart anklicken</span>
+              <button type="button" className="rounded px-2 py-1 text-muted hover:bg-hover" onClick={() => setPicking(false)}>
+                Abbrechen (Esc)
+              </button>
+            </div>
+          )}
           {replay.state && (
             <ReplayBar
               state={replay.state}
@@ -630,6 +669,8 @@ export function TradingTerminal({
               onStep={(unit) => void replay.step(unit, 1)}
               onRewind={(unit) => void replay.rewind(unit, 1)}
               onStop={() => replay.guardEnd(replay.stop)}
+              picking={picking}
+              onPicking={startPicking}
               review={replay.reviewing}
               onContinue={replay.continueFromReview}
               toast={replay.toast}

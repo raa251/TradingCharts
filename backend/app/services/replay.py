@@ -321,8 +321,9 @@ class ReplaySession:
     def close_position(self, pid: str) -> Trade:
         return self.trader.close(pid, self.price, self.now_time, "manual")
 
-    async def rewind(self, steps: int, unit: str, timeframe: Timeframe) -> StepResult:
-        """Replay zurücksetzen: `steps` M1-Kerzen oder (unit="candle") zum Beginn der aktuellen/vorigen Kerze von `timeframe`.
+    async def rewind(self, steps: int, unit: str, timeframe: Timeframe, to: Optional[int] = None) -> StepResult:
+        """Replay zurücksetzen: `steps` M1-Kerzen, (unit="candle") zum Beginn der aktuellen/vorigen Kerze von `timeframe`
+        oder (unit="to") zu der Kerze von `timeframe`, die `to` enthält; sie ist danach die letzte sichtbare, fertige Kerze.
 
         Nicht möglich vor den Startpunkt und nicht vor den letzten Handelsvorgang (Einstieg/Ausstieg), weil sonst
         bereits ausgeführte Trades ungültig würden. Die Kerzen werden aus M1 neu aufgebaut (Client lädt sie neu).
@@ -330,7 +331,15 @@ class ReplaySession:
         async with self.lock:
             self.last_used = self.clock()
             self._closed = []
-            if unit == "candle":
+            if unit == "to":
+                assert to is not None
+                end = bucket_start(to, timeframe, self.offset) + timeframe.seconds
+                target_pos = bisect.bisect_left([b.time for b in self.m1[: self.pos]], end)
+                if target_pos >= self.pos:
+                    raise InvalidOrder("Bitte eine Kerze vor dem aktuellen Replay-Zeitpunkt wählen")
+                if target_pos < self.min_pos:
+                    raise InvalidOrder(f"Diese Kerze liegt vor dem Startpunkt des Backtests ({fmt_utc(self.start_time)})")
+            elif unit == "candle":
                 target_now = bucket_start(self.now_time - 1, timeframe, self.offset)
                 target_pos = bisect.bisect_left([b.time for b in self.m1[: self.pos]], target_now)
             else:

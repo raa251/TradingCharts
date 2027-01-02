@@ -12,7 +12,7 @@ from typing import Annotated, Any, Literal, Optional
 import time
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, BeforeValidator, Field
+from pydantic import BaseModel, BeforeValidator, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -63,6 +63,19 @@ class StepRequest(BaseModel):
     unit: Literal["m1", "candle"] = "m1"
     timeframe: Timeframe = Timeframe.M1
     watch: list[WatchSpec] = Field(default=[], max_length=5)
+
+
+class RewindRequest(BaseModel):
+    steps: int = Field(default=1, ge=1, le=1500, description="Anzahl M1-Kerzen (bei unit=m1)")
+    unit: Literal["m1", "candle", "to"] = "m1"
+    timeframe: Timeframe = Timeframe.M1
+    to: Seconds = Field(default=None, ge=0, description="Öffnungszeit der gewählten Kerze (bei unit=to)")
+
+    @model_validator(mode="after")
+    def _needs_target(self) -> "RewindRequest":
+        if self.unit == "to" and self.to is None:
+            raise ValueError("Für unit=to fehlt die Zielkerze (to)")
+        return self
 
 
 class ReplayComputeRequest(BaseModel):
@@ -145,10 +158,10 @@ async def _pauses(request: Request, session: Any, body: "StepRequest", before: i
 
 @router.post("/{replay_id}/rewind", response_model=StepResult)
 async def rewind_replay(
-    replay_id: str, body: StepRequest, request: Request, user: AuthUser = Depends(require_user)
+    replay_id: str, body: RewindRequest, request: Request, user: AuthUser = Depends(require_user)
 ) -> StepResult:
     session = _service(request).get(user.id, replay_id)
-    return await session.rewind(body.steps, body.unit, body.timeframe)
+    return await session.rewind(body.steps, body.unit, body.timeframe, body.to)
 
 
 @router.get("/{replay_id}/candles", response_model=CandlesResponse)

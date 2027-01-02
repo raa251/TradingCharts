@@ -16,6 +16,9 @@ interface Props {
   onStep: (unit: "m1" | "candle") => void;
   onRewind: (unit: "m1" | "candle") => void;
   onStop: () => void;
+  /** Auswahlmodus "Zu Kerze springen" ist aktiv */
+  picking: boolean;
+  onPicking: (p: boolean) => void;
   toast: string | null;
   /** Review-Modus: gespeicherter Backtest wird nur angesehen */
   review?: boolean;
@@ -33,6 +36,8 @@ export function ReplayBar({
   onStep,
   onRewind,
   onStop,
+  picking,
+  onPicking,
   toast,
   review,
   onContinue,
@@ -94,6 +99,16 @@ export function ReplayBar({
         aria-label={playing ? "Pause" : "Wiedergabe"}
       >
         {playing ? "⏸" : "▶"}
+      </button>
+      <button
+        type="button"
+        className={`${btn} ${picking ? "bg-accent/20 text-accent" : ""}`}
+        disabled={review}
+        aria-pressed={picking}
+        onClick={() => onPicking(!picking)}
+        title="Im Chart eine Kerze anklicken und dorthin zurückspringen"
+      >
+        ⇤ Zu Kerze
       </button>
       <button
         type="button"
