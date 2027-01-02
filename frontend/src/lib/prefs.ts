@@ -16,6 +16,8 @@ export interface Prefs {
   tradeBgColor: string;
   /** Bei Symbol-/Timeframe-Wechsel die Auto-Skalierung der Preisachse dauerhaft einschalten */
   autoScaleOnChange: boolean;
+  /** Fixes Risk-Reward im Backtest (TP folgt dem SL); null = aus */
+  fixedRr: number | null;
 }
 
 export const DEFAULT_PREFS: Prefs = {
@@ -26,6 +28,7 @@ export const DEFAULT_PREFS: Prefs = {
   tradeBg: true,
   tradeBgColor: "#2962ff",
   autoScaleOnChange: false,
+  fixedRr: null,
 };
 
 export function sanitizePrefs(raw: unknown): Prefs {
@@ -49,6 +52,7 @@ export function sanitizePrefs(raw: unknown): Prefs {
     timezone: r.timezone === "utc" ? "utc" : "local",
     tradeBg: typeof r.tradeBg === "boolean" ? r.tradeBg : DEFAULT_PREFS.tradeBg,
     autoScaleOnChange: typeof r.autoScaleOnChange === "boolean" ? r.autoScaleOnChange : DEFAULT_PREFS.autoScaleOnChange,
+    fixedRr: typeof r.fixedRr === "number" && r.fixedRr > 0 && r.fixedRr <= 100 ? r.fixedRr : null,
     tradeBgColor:
       typeof r.tradeBgColor === "string" &&
       /^#[0-9a-fA-F]{6}$/.test(r.tradeBgColor)

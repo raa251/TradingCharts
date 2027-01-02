@@ -14,6 +14,7 @@ import {
 } from "@/lib/replay";
 import { parseWallTime, tzLabel } from "@/lib/timezone";
 import { formatMoney } from "@/lib/risk";
+import { tpFromRr } from "@/lib/rr";
 import type { Ticket } from "@/lib/ticket";
 import type { ReplayPosition } from "@/lib/types";
 
@@ -27,6 +28,10 @@ interface Props {
   riskPct: number;
   onRiskPct: (n: number) => void;
   onOrder: (side: "long" | "short") => void;
+  /** Fixes Risk-Reward (TP folgt dem SL); null = aus */
+  rr: number | null;
+  onRr: (rr: number | null) => void;
+  onModify: (positionId: string, change: { sl?: number | null; tp?: number | null }) => void;
 }
 
 const inputCls = "w-full rounded border border-border bg-bg px-2 py-1 text-sm";
@@ -43,6 +48,9 @@ export function ReplayPanel({
   riskPct,
   onRiskPct,
   onOrder,
+  rr,
+  onRr,
+  onModify,
 }: Props) {
   const { state } = replay;
   const [tab, setTab] = useState<Tab>(state ? "trade" : "start");
@@ -93,6 +101,9 @@ export function ReplayPanel({
           riskPct={riskPct}
           onRiskPct={onRiskPct}
           onOrder={onOrder}
+          rr={rr}
+          onRr={onRr}
+          onModify={onModify}
         />
       )}
       {tab === "trades" && state && (
@@ -278,6 +289,9 @@ function TradeTab({
   riskPct,
   onRiskPct,
   onOrder,
+  rr,
+  onRr,
+  onModify,
 }: Omit<Props, "symbol">) {
   const state = replay.state!;
   const stats = replay.tradesInfo?.stats;
@@ -374,10 +388,42 @@ function TradeTab({
               className={inputCls}
               inputMode="decimal"
               placeholder="–"
-              value={ticket.tpPips ?? ""}
+              disabled={rr !== null}
+              value={
+                rr === null
+                  ? (ticket.tpPips ?? "")
+                  : ticket.slPips
+                    ? Number((ticket.slPips * rr).toFixed(1))
+                    : ""
+              }
               onChange={(e) => set({ tpPips: parseNum(e.target.value) })}
             />
           </label>
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="flex items-center gap-1">
+            <input
+              type="checkbox"
+              checked={rr !== null}
+              onChange={(e) => onRr(e.target.checked ? 2 : null)}
+            />
+            Fixes RR 1 :
+          </label>
+          <input
+            aria-label="Risk-Reward-Verhältnis"
+            className="w-14 rounded border border-border bg-bg px-1 py-0.5 text-right disabled:opacity-40"
+            inputMode="decimal"
+            disabled={rr === null}
+            defaultValue={rr ?? 2}
+            key={rr ?? "off"}
+            onBlur={(e) => {
+              const n = parseNum(e.target.value);
+              if (n !== null && n > 0 && n <= 100) onRr(n);
+              else e.target.value = String(rr ?? 2);
+            }}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+          />
+          <span className="text-muted">TP folgt dem SL</span>
         </div>
         <div className="flex items-center gap-2">
           <label className="flex items-center gap-1">
@@ -440,6 +486,8 @@ function TradeTab({
             currency={state.currency}
             digits={state.digits}
             replay={replay}
+            rr={rr}
+            onModify={onModify}
           />
         ))}
       </section>
@@ -452,7 +500,11 @@ function PositionRow({
   currency,
   digits,
   replay,
+  rr,
+  onModify,
 }: {
+  rr: number | null;
+  onModify: Props["onModify"];
   p: ReplayPosition;
   currency: string;
   digits: number;
@@ -466,6 +518,7 @@ function PositionRow({
         className={inputCls}
         inputMode="decimal"
         placeholder="–"
+        disabled={field === "tp" && tpFromRr(p.side, p.entry_price, p.sl, rr, digits) !== null}
         defaultValue={p[field] ?? ""}
         onBlur={(e) => {
           const raw = e.target.value.trim();
@@ -475,7 +528,7 @@ function PositionRow({
             return;
           }
           if (next !== p[field])
-            void replay.modifyPosition(p.id, { [field]: next });
+            onModify(p.id, { [field]: next });
         }}
       />
     </label>

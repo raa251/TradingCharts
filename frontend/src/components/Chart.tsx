@@ -94,6 +94,8 @@ interface Props {
   replayState?: ReplayState | null;
   replayTrades?: ReplayTrade[];
   onModifyPosition?: TradeLinesCallbacks["onModify"];
+  /** Fixes Risk-Reward: TP folgt beim Ziehen dem SL */
+  fixedRr?: number | null;
   /** Hintergrund während eines aktiven Trades einfärben */
   tradeBackground?: { enabled: boolean; color: string };
   /** Chart zu diesem Zeitpunkt scrollen (n erhöhen, um erneut zu springen) */
@@ -200,6 +202,7 @@ export function Chart({
   replayState,
   replayTrades,
   onModifyPosition,
+  fixedRr = null,
   tradeBackground,
   autoScaleOnChange,
   focus,
@@ -515,8 +518,9 @@ export function Chart({
       valuePerUnitLot: replayState?.value_per_unit_lot ?? 100_000,
       digits: replayState?.digits ?? 5,
       pipSize: replayState?.pip_size ?? 0.0001,
+      rr: fixedRr,
     });
-  }, [replayState]);
+  }, [replayState, fixedRr]);
 
   useEffect(
     () => linesRef.current?.setTrades(replayTrades ?? []),

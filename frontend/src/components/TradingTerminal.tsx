@@ -30,6 +30,7 @@ import { useReplay, useThrottledValue } from "@/hooks/useReplay";
 import { api } from "@/lib/api";
 import { lotsForRisk, type ContractInfo } from "@/lib/risk";
 import type { ReplayState } from "@/lib/types";
+import { tpFromRr, withFixedRr } from "@/lib/rr";
 import { DEFAULT_TICKET, buildOrder, type Ticket } from "@/lib/ticket";
 import {
   DEFAULT_DRAW_COLOR,
@@ -182,11 +183,14 @@ export function TradingTerminal({
     if (!ticket.autoLots) return ticket.lots > 0 ? ticket.lots : null;
     return lotsForRisk({ balance: balanceNow, riskPct: account.riskPct, currency: "" }, Math.abs(st.price - d.sl), contract);
   };
+  // bei fixem RR ergibt sich das Ziel des Entwurfs immer aus dessen Stopp
+  const draftTp = (d: { side: "long" | "short"; sl: number; tp: number }): number =>
+    (replay.state && tpFromRr(d.side, replay.state.price, d.sl, prefs.fixedRr, replay.state.digits)) ?? d.tp;
   const confirmDraft = async () => {
     if (!draft) return;
     const lots = draftLots(draft);
     if (lots === null || !(lots > 0)) return replay.setError("Lotsize konnte nicht berechnet werden (SL-Abstand prüfen).");
-    if (await replay.openPosition({ side: draft.side, lots, sl: draft.sl, tp: draft.tp })) setDraft(null);
+    if (await replay.openPosition({ side: draft.side, lots, sl: draft.sl, tp: draftTp(draft) })) setDraft(null);
   };
   const replayIdForDraft = replay.state?.id ?? null;
   useEffect(() => setDraft(null), [replayIdForDraft, symbol]);
@@ -204,11 +208,11 @@ export function TradingTerminal({
       ...st,
       positions: [
         ...st.positions,
-        { id: "__draft", side: draft.side, lots, entry_time: st.now_time, entry_price: st.price, sl: draft.sl, tp: draft.tp, price: st.price, pnl: 0, pips: 0 },
+        { id: "__draft", side: draft.side, lots, entry_time: st.now_time, entry_price: st.price, sl: draft.sl, tp: draftTp(draft), price: st.price, pnl: 0, pips: 0 },
       ],
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [replay.state, draft, ticket.autoLots, ticket.lots, account.riskPct, balanceNow, contract]);
+  }, [replay.state, draft, ticket.autoLots, ticket.lots, account.riskPct, balanceNow, contract, prefs.fixedRr]);
 
   const placeOrder = (side: "long" | "short") => {
     const st = replay.state;
@@ -217,7 +221,7 @@ export function TradingTerminal({
       replay.tradesInfo?.stats.final_balance ?? st.initial_balance;
     const order = buildOrder(
       side,
-      ticket,
+      { ...ticket, rr: prefs.fixedRr },
       st.price,
       st.pip_size,
       st.digits,
@@ -228,6 +232,11 @@ export function TradingTerminal({
     if ("error" in order) replay.setError(order.error);
     else if (ticket.slTpMode === "chart" && order.sl !== null && order.tp !== null) setDraft({ side, sl: order.sl, tp: order.tp });
     else void replay.openPosition(order);
+  };
+  const modifyLevels = (pid: string, change: { sl?: number | null; tp?: number | null }) => {
+    const st = replay.state;
+    const pos = st?.positions.find((p) => p.id === pid);
+    if (st && pos) void replay.modifyPosition(pid, withFixedRr(pos, change, prefs.fixedRr, st.price, st.digits));
   };
   const replayId = replay.state?.id ?? null;
   const replayActive = replayId !== null;
@@ -569,8 +578,9 @@ export function TradingTerminal({
             onModifyPosition={(pid, field, price) =>
               pid === "__draft"
                 ? setDraft((d) => (d ? { ...d, [field]: price } : d))
-                : void replay.modifyPosition(pid, { [field]: price })
+                : modifyLevels(pid, { [field]: price })
             }
+            fixedRr={prefs.fixedRr}
             drawings={dr.drawings}
             drawTool={drawTool}
             selectedDrawingId={selectedDrawing}
@@ -739,6 +749,9 @@ export function TradingTerminal({
                   riskPct={account.riskPct}
                   onRiskPct={(riskPct) => setAccount({ ...account, riskPct })}
                   onOrder={placeOrder}
+                  rr={prefs.fixedRr}
+                  onRr={(fixedRr) => setPrefs({ ...prefs, fixedRr })}
+                  onModify={modifyLevels}
                 />
               ) : panel === "appearance" ? (
                 <SettingsPanel

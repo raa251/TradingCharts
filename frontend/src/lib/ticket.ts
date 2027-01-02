@@ -1,5 +1,6 @@
 // Order-Ticket im Backtest: aus Pips/Risiko konkrete Lotsize, Stopp- und Zielpreise berechnen (rein, testbar).
 
+import { tpFromRr } from "./rr";
 import { lotsForRisk, type ContractInfo } from "./risk";
 
 export interface Ticket {
@@ -11,6 +12,8 @@ export interface Ticket {
   autoLots: boolean;
   /** "pips": Abstände exakt wie eingegeben; "chart": Position öffnet mit Start-Abständen, SL/TP werden danach im Chart per Drag-and-drop gesetzt */
   slTpMode: "pips" | "chart";
+  /** fixes Risk-Reward-Verhältnis: das Ziel folgt dem Stopp; null/fehlt = frei */
+  rr?: number | null;
 }
 
 export const DEFAULT_TICKET: Ticket = {
@@ -79,6 +82,8 @@ export function buildOrder(
     side,
     lots,
     sl: slDist === null ? null : round(price - dir * slDist),
-    tp: tpDist === null ? null : round(price + dir * tpDist),
+    tp: ticket.rr
+      ? tpFromRr(side, price, slDist === null ? null : round(price - dir * slDist), ticket.rr, digits)
+      : tpDist === null ? null : round(price + dir * tpDist),
   };
 }

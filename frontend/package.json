@@ -1,6 +1,6 @@
 {
   "name": "tradingcharts-frontend",
-  "version": "8.3.0",
+  "version": "8.4.0",
   "private": true,
   "scripts": {
     "dev": "next dev -H 127.0.0.1 -p 3000",

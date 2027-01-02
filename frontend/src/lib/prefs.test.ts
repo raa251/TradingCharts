@@ -25,6 +25,7 @@ describe("sanitizePrefs", () => {
         autoScaleOnChange: true,
       }),
     ).toEqual({
+      fixedRr: null,
       pauseOnClose: false,
       pauseOnIndicator: false,
       defaultSpeed: 30,

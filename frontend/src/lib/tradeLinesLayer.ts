@@ -6,6 +6,7 @@ import type {
   SeriesAttachedParameter,
   Time,
 } from "lightweight-charts";
+import { tpFromRr } from "./rr";
 import { withAlpha } from "./indicatorRender";
 import { timeToLogical } from "./drawings";
 import type { ReplayPosition, ReplayTrade } from "./types";
@@ -41,6 +42,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
   private valuePerUnitLot = 100_000;
   private digits = 5;
   private pipSize = 0.0001;
+  private rr: number | null = null;
   private trades: ReplayTrade[] = [];
   private drag: Drag | null = null;
   private dragPrice: number | null = null;
@@ -86,6 +88,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
       valuePerUnitLot: number;
       digits: number;
       pipSize: number;
+      rr?: number | null;
     },
   ): void {
     this.positions = list;
@@ -93,6 +96,7 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
     this.valuePerUnitLot = meta.valuePerUnitLot;
     this.digits = meta.digits;
     this.pipSize = meta.pipSize;
+    this.rr = meta.rr ?? null;
     if (this.drag && !list.some((p) => p.id === this.drag?.id)) {
       this.drag = null; // Position wurde inzwischen geschlossen
       this.dragPrice = null;
@@ -163,6 +167,9 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
       for (const field of ["sl", "tp"] as const) {
         const level = p[field];
         if (level === null) continue;
+        // Fixes RR: das Ziel hängt am Stopp und ist nicht einzeln ziehbar
+        if (field === "tp" && tpFromRr(p.side, p.entry_price, p.sl, this.rr, this.digits) !== null)
+          continue;
         const ly = this.series.priceToCoordinate(level);
         if (ly !== null && Math.abs(ly - y) <= HIT_PX)
           return { id: p.id, field };
@@ -394,23 +401,21 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
             `${p.side === "long" ? "LONG" : "SHORT"} ${p.lots} · ${money(p.pnl)} · ${p.pips.toFixed(1)} Pips`,
             false,
           );
+          // beim Ziehen des Stopps wandert das Ziel (fixes RR) live mit
+          const dragged = this.drag?.id === p.id && this.dragPrice !== null ? this.drag.field : null;
+          const sl = dragged === "sl" ? this.dragPrice : p.sl;
+          const followTp = dragged === "sl" ? tpFromRr(p.side, p.entry_price, sl, this.rr, this.digits) : null;
+          const tp = dragged === "tp" ? this.dragPrice : (followTp ?? p.tp);
           for (const field of ["sl", "tp"] as const) {
-            const stored = p[field];
-            const price =
-              this.drag &&
-              this.drag.id === p.id &&
-              this.drag.field === field &&
-              this.dragPrice !== null
-                ? this.dragPrice
-                : stored;
+            const price = field === "sl" ? sl : tp;
             if (price === null) continue;
             const diff = (price - p.entry_price) * dir;
             const pnl = diff * this.valuePerUnitLot * p.lots;
             const pips = Math.abs(price - p.entry_price) / this.pipSize;
             const rr =
-              field === "tp" && p.sl !== null
+              field === "tp" && sl !== null
                 ? Math.abs(price - p.entry_price) /
-                  Math.abs(p.entry_price - p.sl)
+                  Math.abs(p.entry_price - sl)
                 : null;
             const base = field === "sl" ? "SL" : "TP";
             line(
@@ -424,8 +429,8 @@ export class TradeLinesLayer implements ISeriesPrimitive<Time> {
           const ey = this.series.priceToCoordinate(p.entry_price);
           if (ey !== null) {
             for (const [level, color] of [
-              [p.tp, GREEN],
-              [p.sl, RED],
+              [tp, GREEN],
+              [sl, RED],
             ] as const) {
               if (level === null) continue;
               const ly = this.series.priceToCoordinate(level);
